@@ -22,18 +22,30 @@ _HIGH = butter(1, 1500, "highpass", fs=RATE, output="sos")
 
 
 def loudness(x):
-    """Perceived level of the spoken parts in dB. Pauses must not count, or a line with pauses seems quieter than it is."""
+    """Typical level of the spoken parts in dB. Neither a pause nor a single stressed word may decide for the whole line."""
     x = sosfilt(_LOW, x)
     x = x + .58 * sosfilt(_HIGH, x)         # close to the K weighting of broadcast loudness meters
     w = min(len(x), RATE // 20)
     power = np.mean(x[:len(x) // w * w].reshape(-1, w) ** 2, axis=1)
-    return 10 * math.log10(float(np.mean(power[power >= np.percentile(power, 95) / 10])) + 1e-10)
+    power = 10 * np.log10(power + 1e-10)
+    return float(np.mean(power[power >= np.percentile(power, 95) - 20]))
 
 
-def level_voice(y, spoken, background):
-    """As loud as the original voice, but never lost in the background. Single peaks are lowered by up to 6 dB."""
-    original = loudness(spoken)
-    target = max(original, min(loudness(background) + CLEAR, original + MAX_LIFT))
+def targets(lines):
+    """Wanted level of every line from (speaker, start, voice, background). It follows the original voice, but a speaker
+    does not jump between neighboring lines, whispering stays understandable, and nobody gets lost in the background."""
+    out, floor = [], float(np.median([v for _, _, v, _ in lines])) - QUIET if lines else 0.
+    for speaker, start, voice, background in lines:
+        near = [(math.exp(-abs(t - start) / NEAR), v) for s, t, v, _ in lines if s == speaker and abs(t - start) < 3 * NEAR]
+        usual = sum(w * v for w, v in near) / sum(w for w, _ in near)
+        level = usual + EXPRESSION * (voice - usual)
+        level += max(0., floor - level) / 2
+        out.append(max(level, min(background + CLEAR, voice + MAX_LIFT)))
+    return out
+
+
+def level_voice(y, target):
+    """Bring a take to the wanted level. Single peaks are lowered by up to 6 dB instead of making the line quieter."""
     gain, most = 1., min(6., 2 * VOICE_CEILING / np.max(np.abs(y)))
     for _ in range(3):                      # lowering peaks costs a little loudness, so measure again
         out = y * gain
@@ -46,6 +58,8 @@ def level_voice(y, spoken, background):
 BLOCK = 30 * RATE        # a long film is mixed in pieces, so memory use stays small
 CEILING = .999           # the sum may be as loud as the original file, but never clip
 VOICE_CEILING = .84
+NEAR, EXPRESSION = 8., .4       # seconds that count as the same moment, and how much of a difference between lines remains
+QUIET = 6.               # dB below the usual level of the film, from there on whispering is raised by half
 CLEAR, MAX_LIFT = 4., 12.       # dB above the background, and how far a line may be raised for that
 REACH = round(.040 * RATE)      # the level is lowered this long before and after a peak, so it cannot be heard as a jump
 
@@ -86,7 +100,7 @@ def export(film, approved_only=False):
     if sf.info(str(film.vocals)).frames != length:
         raise ValueError("Original sound and separated voice differ in length")
     voice, mask = np.zeros(length, "float32"), np.zeros(length, "float32")
-    timeline, last, fade = [], 0, round(.012 * RATE)
+    timeline, chosen, levels, last, fade = [], [], [], 0, round(.012 * RATE)
     for s, r in zip(plan["lines"], film.analysis["segments"]):
         take = None
         if s["status"] == "approved":
@@ -101,21 +115,25 @@ def export(film, approved_only=False):
         path = film.takes / take["id"] / "take.wav"
         if sha(path) != take["sha256"]:
             raise ValueError(f"Line {s['id']}: the audio file was modified")
-        y = read_mono(path, RATE).astype("float64")
         a, b = (round(r[k] * RATE / SPEECH_RATE) for k in ("start_sample", "end_sample"))
+        sound, spoken = (sf.read(str(p), start=a, stop=b, dtype="float64", always_2d=True)[0].mean(axis=1) for p in (film.audio, film.vocals))
+        chosen.append((s, take, path, a, b))
+        levels.append((s["speaker"], r["start"], loudness(spoken), loudness(sound - spoken)))
+        timeline.append(None)
+    for (s, take, path, a, b), target in zip(chosen, targets(levels)):
+        y = read_mono(path, RATE).astype("float64")
         left = a + round((timing.MARGIN + take["lead"]) * RATE)
         right = left + len(y)
         if left < last or right > length:
             raise ValueError(f"Line {s['id']}: the take overlaps the previous line or the end of the film")
         last = right
-        sound, spoken = (sf.read(str(p), start=a, stop=b, dtype="float64", always_2d=True)[0].mean(axis=1) for p in (film.audio, film.vocals))
-        y, gain = level_voice(y, spoken, sound - spoken)
+        y, gain = level_voice(y, target)
         voice[left:right] += y
         mask[a:b] = 1
         lo, hi = max(0, a - fade), min(len(mask), b + fade)
         mask[lo:a] = np.maximum(mask[lo:a], np.linspace(0, 1, a - lo))
         mask[b:hi] = np.maximum(mask[b:hi], np.linspace(1, 0, hi - b))
-        timeline.append(dict(id=s["id"], used="german", german=s["german"], take=take["id"], check=take.get("check"),
+        timeline[timeline.index(None)] = (dict(id=s["id"], used="german", german=s["german"], take=take["id"], check=take.get("check"),
                              start=left / RATE, end=right / RATE, gain_db=round(20 * math.log10(gain), 2)))
     german = sum(t["used"] == "german" for t in timeline)
     kept = [f"Line {t['id']} stays original: {t['reason']}" for t in timeline if t["used"] == "original"]

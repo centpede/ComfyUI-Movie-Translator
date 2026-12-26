@@ -1,6 +1,6 @@
 # Movie Translator für ComfyUI
 
-**Version 1.1.2 · Synchronisiert Filme auf Deutsch · Sechs Nodes · GPL-3.0-only** · [English](../README.md)
+**Version 1.1.3 · Synchronisiert Filme auf Deutsch · Sechs Nodes · GPL-3.0-only** · [English](../README.md)
 
 Der Workflow gibt einem Filmausschnitt eine deutsche Tonspur, vollständig auf dem eigenen Rechner. Jeder Satz wird übersetzt, mit der geklonten Stimme der Originalfigur gesprochen und passend zur Mundbewegung eingesetzt. Musik, Geräusche und Bild bleiben unverändert.
 

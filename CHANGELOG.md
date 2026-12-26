@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.3
+
+- A speaker no longer jumps in loudness from line to line. A single stressed word does not decide for a whole line anymore.
+- Whispered lines are raised gently.
+
 ## 1.1.2
 
 - Each German line is as loud as the original voice, also when the original speaks with pauses.

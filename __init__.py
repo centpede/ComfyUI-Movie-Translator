@@ -5,7 +5,7 @@ from .core import analysis as _analysis
 from .core import config, export as _export, plan as _plan, review as _review, translation as _translation, voice as _voice
 from .core.film import Film, import_film
 
-__version__ = "1.1.2"
+__version__ = "1.1.3"
 
 PROJECT, ANALYSIS, PLAN = "MOVIE_TRANSLATOR_PROJECT", "MOVIE_TRANSLATOR_ANALYSIS", "MOVIE_TRANSLATOR_PLAN"
 

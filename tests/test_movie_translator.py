@@ -507,19 +507,34 @@ class Export(Base):
         self.assertTrue(np.all(curve[far] == 1))
         self.assertLess(np.max(np.abs(np.diff(curve))), .001)       # no audible jump
 
-    def test_voice_is_as_loud_as_the_original(self):
+    def test_voice_reaches_the_wanted_level(self):
         rate, quiet = export.RATE, 1e-4 * np.random.default_rng(3).standard_normal(3 * export.RATE)
         spoken = quiet.copy()
         spoken[rate:round(1.4 * rate)] += speech(.4, 200, rate)             # one short word, long pauses
+        self.assertAlmostEqual(export.loudness(spoken), export.loudness(speech(.4, 200, rate)), delta=2.5)
         take = .5 * speech(.5, 180, rate).astype("float64")
         take[::9000] = .9                                                   # single peaks
-        out, _ = export.level_voice(take, spoken, quiet)
+        out, _ = export.level_voice(take, export.loudness(spoken))
         self.assertAlmostEqual(export.loudness(out), export.loudness(spoken), delta=.5)
         self.assertLessEqual(np.max(np.abs(out)), export.VOICE_CEILING + 1e-9)
-        noise = quiet * 400                                                 # louder than the voice
-        out, _ = export.level_voice(take, .1 * spoken, noise)
-        self.assertGreater(export.loudness(out), export.loudness(.1 * spoken) + 6)
-        self.assertLessEqual(export.loudness(out), export.loudness(.1 * spoken) + export.MAX_LIFT + .5)
+
+    def test_one_stressed_word_does_not_decide(self):
+        rate = export.RATE
+        whisper = .1 * speech(1.5, 150, rate).astype("float64")
+        stressed = whisper.copy()
+        stressed[:round(.2 * rate)] *= 6                                    # 15 dB louder
+        self.assertLess(export.loudness(stressed) - export.loudness(whisper), 5)
+
+    def test_speaker_does_not_jump(self):
+        got = export.targets([("A", 0, -24, -60), ("A", 2, -15, -60), ("A", 4, -30, -60), ("B", 5, -10, -60), ("A", 300, -10, -60), ("A", 303, -30, -28)])
+        self.assertLess(got[1] - got[0], 6)
+        self.assertLess(got[1] - got[2], 9)
+        self.assertGreater(got[1], got[0])                                  # the stress remains
+        self.assertEqual(got[3], -10)                                       # other speakers do not count
+        self.assertAlmostEqual(export.targets([("A", 0, -20, -60)])[0], -20)
+        quiet = export.targets([("A", 0, -20, -60), ("B", 100, -20, -60), ("C", 200, -36, -60)])
+        self.assertAlmostEqual(quiet[2], -31)                               # halfway up to six below the usual level
+        self.assertGreaterEqual(got[5], -24)                                # above the background
 
     def test_modified_take(self):
         self.plan()

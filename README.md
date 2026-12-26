@@ -47,7 +47,7 @@ Give a film clip a German voice track, fully local. Every line is translated, sp
 
 A graphics card with 12 GB of memory is the reference: Windows 11, NVIDIA RTX 4000 Ada Generation Laptop GPU, 64 GB RAM. Other systems have not been verified.
 
-- Clips up to **15 minutes**, MP4 or MOV, one audio track. Surround sound is mixed down to stereo. The longest film dubbed so far is the complete short film [Tears of Steel](https://mango.blender.org/about) with about 12 minutes.
+- Clips tested up to **15 minutes**, MP4 or MOV, one audio track. Surround sound is mixed down to stereo. The longest film dubbed so far is the complete short film [Tears of Steel](https://mango.blender.org/about) with about 12 minutes.
 - Target language **German**. The source language must be supported by the [recognition models](docs/MODELS.md).
 - The timing follows the mouth, but lips still form the original sounds.
 - Speakers with less than 0.4 seconds of clean speech keep their original sound. People talking at the same time are not separated.

@@ -1,0 +1,149 @@
+"""Who says what and when: MOSS transcription with speakers, then word times from the Qwen3 forced aligner."""
+import gc
+import json
+import math
+from pathlib import Path
+import subprocess
+import tempfile
+import unicodedata
+
+import numpy as np
+import soundfile as sf
+
+from . import config
+from .files import digest, read_json, sha, write_json
+from .film import RATE, SPEECH_RATE
+
+VERSION = 1
+
+
+def letters(text):
+    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+
+
+def stamp(path):
+    """Identity of a model by names, sizes and dates. Hashing gigabytes on every run would only cost time."""
+    path = Path(path)
+    files = [path] if path.is_file() else sorted(p for p in path.rglob("*") if p.is_file())
+    return [[p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in files]
+
+
+def merge_turns(segments, turns, frames):
+    """MOSS writes text and speakers separately. Both must describe the same intervals."""
+    if len(segments) != len(turns):
+        raise ValueError("Transcription and speaker list have different lengths")
+    rows, previous = [], 0
+    for i, (s, t) in enumerate(zip(segments, turns), 1):
+        if any(s[k] != t[k] for k in ("start_sample", "end_sample", "text")):
+            raise ValueError(f"Transcription and speaker list differ at line {i}")
+        a, b, text = s["start_sample"], s["end_sample"], s["text"]
+        if type(a) is not int or type(b) is not int or not previous <= a < b <= frames:
+            raise ValueError(f"Invalid or overlapping time span at line {i}")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError(f"Empty text at line {i}")
+        rows.append(dict(id=i, start=a / SPEECH_RATE, end=b / SPEECH_RATE, start_sample=a, end_sample=b,
+                         speaker=(t.get("speaker_id") or "").strip() or "S??", text=text.strip(), words=[]))
+        previous = b
+    return rows
+
+
+def usable_words(items, row):
+    """Keep valid word times only. A wrong transcript is an error, a single bad word is not."""
+    items = list(items)
+    if not items or letters("".join(str(w.text) for w in items)) != letters(row["text"]):
+        raise ValueError("Aligned words do not match the text")
+    length, previous, words = row["end"] - row["start"], 0., []
+    for w in items:
+        start, end = float(w.start_time), float(w.end_time)
+        if not (math.isfinite(start) and math.isfinite(end)) or start < previous - 1e-7 or start >= length or end <= start or end > length + .080001:
+            continue
+        start, end = max(start, previous), min(end, length)
+        if end > start:
+            words.append(dict(word=str(w.text), start=round(row["start"] + start, 6), end=round(row["start"] + end, 6)))
+            previous = end
+    return words
+
+
+def transcribe(wav, frames, cli, model, device, log):
+    with tempfile.TemporaryDirectory(prefix="moss-", dir=wav.parent) as tmp:
+        tmp = Path(tmp)
+        cmd = [str(cli), "--task", "asr", "--family", "moss_transcribe_diarize", "--model", str(model), "--backend", device,
+               "--mode", "offline", "--audio", str(wav), "--text-out", str(tmp / "text.txt"),
+               "--segments-out", str(tmp / "segments.json"), "--turns-out", str(tmp / "turns.json"), "--metrics"]
+        with log.open("wb") as stream:
+            subprocess.run(cmd, cwd=str(cli.parent), stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=900)
+        return merge_turns(read_json(tmp / "segments.json"), read_json(tmp / "turns.json"), frames)
+
+
+def align(wav, rows, model, language, device):
+    import torch
+    from qwen_asr import Qwen3ForcedAligner
+    if device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA is not available")
+    gpu = device == "cuda"
+    aligner = Qwen3ForcedAligner.from_pretrained(str(model), dtype=torch.bfloat16 if gpu else torch.float32,
+                                                 device_map="cuda:0" if gpu else "cpu")
+    problems = []
+    try:
+        x, _ = sf.read(str(wav), dtype="float32")
+        for row in rows:
+            clip = x[row["start_sample"]:row["end_sample"]]
+            try:
+                if not letters(row["text"]):
+                    raise ValueError("no letters in text")
+                with torch.inference_mode():
+                    result = aligner.align(audio=(clip, SPEECH_RATE), text=row["text"], language=language)
+                row["words"] = usable_words(result[0].items, row)
+            except torch.cuda.OutOfMemoryError:
+                raise
+            except Exception as exc:   # one difficult line must not stop a film
+                problems.append(f"Line {row['id']}: no word times ({exc})")
+    finally:
+        del aligner
+        gc.collect()
+        if gpu:
+            torch.cuda.empty_cache()
+    return problems
+
+
+def save_vocals(film, audio):
+    """Separated voice from the MelBand node. It must have exactly the length of the film."""
+    wave, rate = audio["waveform"], int(audio["sample_rate"])
+    if rate != RATE or wave.ndim != 3 or wave.shape[0] != 1 or wave.shape[1] not in (1, 2):
+        raise ValueError(f"vocals: expected mono or stereo audio at {RATE} Hz")
+    if wave.shape[-1] != film.project["media"]["samples"]:
+        raise ValueError("vocals: length differs from the film. Connect the vocals output of the same run.")
+    y = wave[0].detach().cpu().float().numpy().T
+    if not np.isfinite(y).all():
+        raise ValueError("vocals: contains invalid samples")
+    sf.write(str(film.vocals), y, RATE, subtype="FLOAT")
+
+
+def analyze(film, vocals, language, transcriber=transcribe, aligner=align):
+    language = language.strip()
+    if not language:
+        raise ValueError("Enter the language of the film, for example English")
+    values = config.settings()
+    cli, moss, words = config.tool("audiocpp_cli"), config.tool("moss_model"), config.tool("aligner_model")
+    save_vocals(film, vocals)
+    subprocess.run([str(config.tool("ffmpeg")), "-v", "error", "-nostdin", "-y", "-i", str(film.vocals), "-ac", "1",
+        "-ar", str(SPEECH_RATE), "-c:a", "pcm_s16le", str(film.speech)], check=True, timeout=600)
+    pcm, _ = sf.read(str(film.speech), dtype="int16")
+    key = digest(dict(version=VERSION, language=language, samples=len(pcm), device=values["device"],
+                      speech=sha(film.speech), moss=stamp(moss), aligner=stamp(words)))
+    path = film.folder / "analysis.json"
+    if path.is_file() and read_json(path).get("key") == key:
+        return read_json(path), True
+    print("[Movie Translator] Recognizing speech and speakers", flush=True)
+    rows = transcriber(film.speech, len(pcm), cli, moss, values["device"], film.folder / "transcription.log")
+    print("[Movie Translator] Measuring word times", flush=True)
+    problems = aligner(film.speech, rows, words, language, values["device"]) if rows else []
+    result = dict(schema="movie-translator/analysis/1", key=key, language=language, segments=rows, problems=problems)
+    write_json(path, result)
+    return result, False
+
+
+def report(result, reused):
+    rows = result["segments"]
+    head = f"Lines: {len(rows)}, speakers: {len({r['speaker'] for r in rows})}" + (" (unchanged)" if reused else "")
+    return "\n".join([head, *(f"{r['id']} [{r['speaker']}] {r['start']:.1f}-{r['end']:.1f} s  {r['text']}" for r in rows), *result["problems"]])

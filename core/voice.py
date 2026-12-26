@@ -1,0 +1,258 @@
+"""Speak every German line with the voice of its original speaker."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+import uuid
+
+import numpy as np
+import soundfile as sf
+
+from . import config, timing
+from .checker import Checker, judge
+from .files import RATE, digest, read_json, read_mono, sha, write_json, write_mono
+from .numbers import spoken
+from .plan import load_plan, save_plan
+from .translation import shorten
+
+MODEL = "Confucius4-0267ef80"
+MIN_REFERENCE = .4       # seconds of original voice, below that there is nothing to clone
+
+
+# ---------- Takes ----------
+def load_takes(film):
+    takes = {}
+    for path in sorted(film.takes.glob("*/take.json")):
+        t = read_json(path)
+        if t["id"] != path.parent.name or t["id"] != digest(t["spec"])[:10]:
+            raise ValueError(f"Take was modified: {path}")
+        takes[t["id"]] = t
+    return takes
+
+
+def current(line, take):
+    """Does a take still belong to the text and speaker of this line?"""
+    s = take["spec"]
+    return s["line"] == line["id"] and s["speaker"] == line["speaker"] and s["text"] == line["german"] and s["say"] == spoken(line["german"])
+
+
+def ranked(line, takes):
+    """Best take first. Takes without a score come last."""
+    ready = [t for t in takes.values() if current(line, t) and t["status"] == "ready"]
+    return sorted(ready, key=lambda t: (t.get("score") is None, t.get("score") or 0, t["id"]))
+
+
+def numbered(film, line, takes):
+    """Assign T1, T2 ... once and remember them, so later runs never renumber."""
+    path = film.review / "numbers.json"
+    path.parent.mkdir(exist_ok=True)
+    book = read_json(path) if path.exists() else {}
+    row = book.setdefault(str(line["id"]), [])
+    row += [t["id"] for t in sorted(ranked(line, takes), key=lambda t: (t["spec"]["seed"], t["id"])) if t["id"] not in row]
+    write_json(path, book)
+    return {i + 1: takes[t] for i, t in enumerate(row) if t in takes and current(line, takes[t]) and takes[t]["status"] == "ready"}
+
+
+def score(take):
+    """Smaller is better. This only sorts, it does not replace listening."""
+    if take["status"] != "ready" or take.get("check") not in ("ok", "ending_unchecked", "similar"):
+        return None
+    known = take.get("pitch") is not None and take.get("speaker_pitch") is not None
+    off = abs(take["pitch"] - take["speaker_pitch"]) if known else 4.
+    return round(min(off, 12) + 6 * abs(take["tempo"] - 1) + 4 * abs(take.get("late") or 0) + (1 if take["clipped"] > 2 else 0)
+                 + {"ok": 0, "ending_unchecked": .5, "similar": 1.5}[take["check"]], 3)
+
+
+# ---------- Voices ----------
+def reference(film, rows, lines, speaker):
+    """The longest clean lines of a speaker, about 6 to 10 seconds."""
+    x, sr = sf.read(str(film.speech), dtype="float32")
+    mine = {s["id"] for s in lines if s["speaker"] == speaker}
+    pool = []
+    for r in rows:
+        y = x[r["start_sample"]:r["end_sample"]]
+        if r["id"] in mine and np.max(np.abs(y)) < .999 and 20 * np.log10(np.sqrt(np.mean(y ** 2)) + 1e-9) > -40:
+            pool.append((len(y), r["id"], y))
+    chosen, total = [], 0
+    for item in sorted(pool, key=lambda p: (-p[0], p[1])):
+        if total and total + item[0] > 10 * sr:
+            continue
+        chosen.append(item)
+        total += item[0]
+        if total >= 6 * sr:
+            break
+    if total < MIN_REFERENCE * sr:
+        return None
+    parts = []
+    for _, _, y in sorted(chosen, key=lambda p: p[1]):
+        y, n = y.copy(), min(80, len(y) // 2)
+        y[:n] *= np.linspace(0, 1, n)
+        y[-n:] *= np.linspace(1, 0, n)
+        parts += [y, np.zeros(round(.12 * sr), "float32")]
+    clip = np.concatenate(parts[:-1])
+    film.voices.mkdir(exist_ok=True)
+    path = film.voices / f"{digest([speaker, sorted(mine), digest(clip.tolist())])[:10]}.wav"
+    write_mono(path, clip, sr)
+    return dict(path=path, sha256=sha(path), seconds=total / sr, pitch=timing.pitch(clip, sr))
+
+
+def confucius_python(folder):
+    folder = Path(folder)
+    found = [folder / ".venv/Scripts/python.exe", folder / ".venv/bin/python"]
+    return next((p for p in found if p.is_file() and (folder / "confuciustts").is_dir()), None)
+
+
+def run_confucius(jobs, film, tick):
+    """One process for all lines, so the model loads only once. Returns {id: {ok, ...}}"""
+    base, device = Path(config.settings()["confucius_dir"]), config.settings()["device"]
+    python = confucius_python(base)
+    batch = film.takes / f"batch-{uuid.uuid4().hex[:8]}.json"
+    write_json(batch, jobs)
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONNOUSERSITE="1")
+    env.pop("PYTHONPATH", None)
+    if (base / "hf").is_dir():
+        env.update(HF_HOME=str(base / "hf"), HF_HUB_OFFLINE="1")
+    log, limit = batch.with_suffix(".log"), time.monotonic() + 900 + 180 * len(jobs)
+    with log.open("wb") as stream:
+        p = subprocess.Popen([str(python), str(config.PACKAGE / "scripts/confucius_worker.py"), str(base), str(batch), "--device", device],
+                             cwd=str(base), env=env, stdout=stream, stderr=subprocess.STDOUT)
+        try:
+            while p.poll() is None:
+                tick()
+                if time.monotonic() > limit:
+                    raise RuntimeError(f"Confucius4 takes too long, see {log}")
+                time.sleep(.5)
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+    result = batch.with_suffix(".result.json")
+    done = read_json(result) if result.exists() else {}
+    if p.returncode and not done:
+        tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1:]
+        done = {job["id"]: dict(ok=False, error=f"Confucius4 stopped: {' '.join(tail)[:300]} | {log}") for job in jobs}
+    return done
+
+
+# ---------- Recording ----------
+def fit_take(folder, limit, longest, lips, ffmpeg):
+    """Turn the raw model output into take.wav with the right start and length."""
+    x = read_mono(folder / "raw.wav")
+    lead, span = lips or (0., None)
+    cut = round(lead * RATE)
+    y, tempo = timing.fit(x, max(limit - cut, RATE // 10), max(longest - cut, RATE // 10), span, ffmpeg, folder)
+    if y is None and cut:
+        lead = 0.        # better a little early than no German line at all
+        y, tempo = timing.fit(x, limit, longest, span, ffmpeg, folder)
+    if y is None:
+        return dict(status="too_long", timing=timing.VERSION, needed_tempo=round(tempo, 3))
+    write_mono(folder / "take.wav", y)
+    late = None if span is None else round(lead + len(y) / RATE - timing.LEAD_OUT - (lips[0] + timing.LEAD_IN + span), 3)
+    return dict(status="ready", timing=timing.VERSION, sha256=sha(folder / "take.wav"), seconds=round(len(y) / RATE, 3), lead=round(lead, 4),
+                late=late, tempo=round(tempo, 3), clipped=int(np.sum(np.abs(y) >= .999)), pitch=timing.pitch(y, RATE))
+
+
+def _record(film, takes, seed, checker, synth, tick):
+    plan, rows = load_plan(film), film.analysis["segments"]
+    missing = [str(s["id"]) for s in plan["lines"] if s["status"] == "open" and not s["german"]]
+    if missing:
+        raise ValueError("Lines without German text: " + ", ".join(missing))
+    ffmpeg = config.tool("ffmpeg")
+    if synth is run_confucius and not confucius_python(config.settings()["confucius_dir"]):
+        raise FileNotFoundError(f"Confucius4-TTS is not installed in {config.settings()['confucius_dir']}. Run scripts/Install-Confucius4.ps1")
+    film.takes.mkdir(exist_ok=True)
+    notes, voices = [], {}
+    for name in sorted({s["speaker"] for s in plan["lines"] if s["status"] == "open"}):
+        voices[name] = reference(film, rows, plan["lines"], name)
+        if voices[name] is None:
+            notes.append(f"Speaker {name}: too little clean speech to clone, the original sound stays")
+        else:
+            notes.append(f"Speaker {name}: voice from {voices[name]['seconds']:.1f} s of original sound")
+    jobs, slots, refit, reused = [], {}, [], 0
+    for i, s in enumerate(plan["lines"]):
+        voice = voices.get(s["speaker"])
+        if s["status"] != "open" or voice is None:
+            continue
+        limit, longest = timing.slot(film, rows, i)
+        if limit < .2 * RATE:
+            notes.append(f"Line {s['id']}: the time span is too short")
+            continue
+        for k in range(takes):
+            spec = dict(line=s["id"], speaker=s["speaker"], text=s["german"], say=spoken(s["german"]), seed=seed + 1000 * s["round"] + k,
+                        limit=limit, voice=voice["sha256"], model=MODEL)
+            tid = digest(spec)[:10]
+            folder = film.takes / tid
+            old = read_json(folder / "take.json") if (folder / "take.json").exists() else None
+            raw = (folder / "raw.wav").is_file()
+            slots[tid] = (spec, limit, longest, timing.mouth(film, rows[i]), voice["pitch"])
+            if old and raw and old["status"] in ("ready", "too_long"):
+                if old["timing"] == timing.VERSION and (old["status"] == "too_long" or (folder / "take.wav").is_file() and sha(folder / "take.wav") == old["sha256"]):
+                    reused += 1
+                else:
+                    refit.append(tid)
+                continue
+            folder.mkdir(exist_ok=True)
+            jobs.append(dict(id=tid, text=spec["say"], reference=str(voice["path"]), seed=spec["seed"], out=str(folder / "raw.wav")))
+    if jobs:
+        print(f"[Movie Translator] Speaking {len(jobs)} takes", flush=True)
+    done = synth(jobs, film, tick) if jobs else {}
+    failed = []
+    for tid in [*refit, *(job["id"] for job in jobs)]:
+        tick()
+        spec, limit, longest, lips, height = slots[tid]
+        try:
+            if tid not in refit and not done.get(tid, {}).get("ok"):
+                raise ValueError(done.get(tid, {}).get("error", "no result from Confucius4"))
+            result = fit_take(film.takes / tid, limit, longest, lips, ffmpeg)
+        except (subprocess.SubprocessError, OSError, ValueError) as exc:
+            result = dict(status="failed", error=f"{type(exc).__name__}: {exc}"[:600])
+            failed.append(f"Line {spec['line']}: {result['error']}")
+        write_json(film.takes / tid / "take.json", dict(result, id=tid, spec=spec, speaker_pitch=height))
+    if failed and len(failed) == len(jobs) + len(refit):
+        raise RuntimeError(f"All {len(failed)} takes failed. First reason: {failed[0]}")
+    pending = [t for t in load_takes(film).values() if t["status"] == "ready" and "check" not in t]
+    if pending:
+        print(f"[Movie Translator] Checking {len(pending)} takes", flush=True)
+        with checker() as listen:
+            for t in pending:
+                tick()
+                heard, tails = listen(film.takes / t["id"] / "take.wav", t["spec"]["text"])
+                t.update(heard=heard, check=judge(t["spec"]["text"], heard, tails, t["seconds"]))
+                t["score"] = score(t)
+                write_json(film.takes / t["id"] / "take.json", t)
+    return [f"New: {len(jobs)}, only adjusted: {len(refit)}, unchanged: {reused}, failed: {len(failed)}", *notes, *failed]
+
+
+def too_long(plan, takes):
+    """Automatic texts that fit in no take: {line: smallest tempo that would be needed}"""
+    out = {}
+    for s in plan["lines"]:
+        mine = [t for t in takes.values() if current(s, t)]
+        if s["status"] == "open" and not s["by_hand"] and mine and all(t["status"] == "too_long" for t in mine):
+            out[s["id"]] = min(t["needed_tempo"] for t in mine)
+    return out
+
+
+def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, tick=lambda: None):
+    """Record all open lines. Lines that are too long are shortened and spoken again, at most twice."""
+    checker = checker or (lambda: Checker(config.tool("checker_model"), config.settings()["device"]))
+    report, changes = _record(film, takes, seed, checker, synth, tick), []
+    for _ in range(2):
+        plan = load_plan(film)
+        late = too_long(plan, load_takes(film))
+        if not late:
+            break
+        lines = [s for s in plan["lines"] if s["id"] in late]
+        before = {s["id"]: s["german"] for s in lines}
+        try:
+            shorten(plan, lines, {s["id"]: max(6, int(len(s["german"]) * 1.15 / late[s["id"]])) for s in lines}, ask)
+        except (RuntimeError, json.JSONDecodeError) as exc:
+            changes.append(f"Shortening failed: {exc}")
+        new = [f"Line {s['id']} shortened: {before[s['id']]} -> {s['german']}" for s in lines if s["german"] != before[s["id"]]]
+        if not new:
+            break
+        save_plan(film, plan)
+        changes += new
+        report = _record(film, takes, seed, checker, synth, tick)
+    return "\n".join([*report, *changes])

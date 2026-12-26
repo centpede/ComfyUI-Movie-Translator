@@ -1,0 +1,11 @@
+{
+  "ffmpeg": "C:/Tools/ffmpeg/bin/ffmpeg.exe",
+  "ffprobe": "C:/Tools/ffmpeg/bin/ffprobe.exe",
+  "audiocpp_cli": "C:/Tools/audio_cpp/audiocpp_cli.exe",
+  "moss_model": "C:/Tools/audio_cpp/models/moss-transcribe-diarize-bf16.gguf",
+  "aligner_model": "",
+  "checker_model": "",
+  "confucius_dir": "C:/Tools/Confucius4-TTS",
+  "ollama_url": "http://127.0.0.1:11434",
+  "device": "cuda"
+}

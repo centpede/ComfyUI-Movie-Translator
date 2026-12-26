@@ -1,0 +1,798 @@
+{
+  "id": "7d1f7d0c-52a1-4c7e-9a55-6a0b0f1c2e10",
+  "revision": 0,
+  "last_node_id": 15,
+  "last_link_id": 14,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadVideo",
+      "pos": [
+        0,
+        80
+      ],
+      "size": [
+        300,
+        320
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoadVideo"
+      },
+      "inputs": [
+        {
+          "name": "file",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "file"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "VIDEO",
+          "type": "VIDEO",
+          "links": [
+            1
+          ]
+        }
+      ],
+      "widgets_values": [
+        "",
+        "image"
+      ],
+      "title": "01 · Choose your film"
+    },
+    {
+      "id": 2,
+      "type": "MovieTranslatorImport",
+      "pos": [
+        340,
+        80
+      ],
+      "size": [
+        300,
+        90
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MovieTranslatorImport"
+      },
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 1
+        }
+      ],
+      "outputs": [
+        {
+          "name": "project",
+          "type": "MOVIE_TRANSLATOR_PROJECT",
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            3
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [],
+      "title": "02 · Import"
+    },
+    {
+      "id": 3,
+      "type": "MelBandRoFormerModelLoader",
+      "pos": [
+        340,
+        230
+      ],
+      "size": [
+        300,
+        60
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MelBandRoFormerModelLoader"
+      },
+      "inputs": [
+        {
+          "name": "model_name",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "model_name"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "model",
+          "type": "MELROFORMERMODEL",
+          "links": [
+            2
+          ]
+        }
+      ],
+      "widgets_values": [
+        "MelBandRoformer_fp16.safetensors"
+      ],
+      "title": "Voice separation model"
+    },
+    {
+      "id": 4,
+      "type": "MelBandRoFormerSampler",
+      "pos": [
+        680,
+        80
+      ],
+      "size": [
+        280,
+        60
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MelBandRoFormerSampler"
+      },
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MELROFORMERMODEL",
+          "link": 2
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "vocals",
+          "type": "AUDIO",
+          "links": [
+            5
+          ]
+        },
+        {
+          "name": "instruments",
+          "type": "AUDIO",
+          "links": []
+        }
+      ],
+      "widgets_values": [],
+      "title": "03 · Separate voice"
+    },
+    {
+      "id": 5,
+      "type": "MovieTranslatorAnalyze",
+      "pos": [
+        1000,
+        80
+      ],
+      "size": [
+        340,
+        110
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MovieTranslatorAnalyze"
+      },
+      "inputs": [
+        {
+          "name": "project",
+          "type": "MOVIE_TRANSLATOR_PROJECT",
+          "link": 4
+        },
+        {
+          "name": "vocals",
+          "type": "AUDIO",
+          "link": 5
+        },
+        {
+          "name": "film_language",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "film_language"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "analysis",
+          "type": "MOVIE_TRANSLATOR_ANALYSIS",
+          "links": [
+            6
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            10
+          ]
+        }
+      ],
+      "widgets_values": [
+        "English"
+      ],
+      "title": "04 · Recognize speech and speakers"
+    },
+    {
+      "id": 6,
+      "type": "MovieTranslatorTranslate",
+      "pos": [
+        0,
+        520
+      ],
+      "size": [
+        460,
+        520
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MovieTranslatorTranslate"
+      },
+      "inputs": [
+        {
+          "name": "analysis",
+          "type": "MOVIE_TRANSLATOR_ANALYSIS",
+          "link": 6
+        },
+        {
+          "name": "translate",
+          "type": "BOOLEAN",
+          "link": null,
+          "widget": {
+            "name": "translate"
+          }
+        },
+        {
+          "name": "ollama_model",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "ollama_model"
+          }
+        },
+        {
+          "name": "style",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "style"
+          }
+        },
+        {
+          "name": "corrections",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "corrections"
+          }
+        },
+        {
+          "name": "decisions",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "decisions"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "plan",
+          "type": "MOVIE_TRANSLATOR_PLAN",
+          "links": [
+            7
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            11
+          ]
+        }
+      ],
+      "widgets_values": [
+        true,
+        "gemma4:12b",
+        "",
+        "",
+        ""
+      ],
+      "title": "05 · Translate"
+    },
+    {
+      "id": 7,
+      "type": "MovieTranslatorSpeak",
+      "pos": [
+        500,
+        520
+      ],
+      "size": [
+        320,
+        130
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MovieTranslatorSpeak"
+      },
+      "inputs": [
+        {
+          "name": "plan",
+          "type": "MOVIE_TRANSLATOR_PLAN",
+          "link": 7
+        },
+        {
+          "name": "takes_per_line",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "takes_per_line"
+          }
+        },
+        {
+          "name": "start_seed",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "start_seed"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "plan",
+          "type": "MOVIE_TRANSLATOR_PLAN",
+          "links": [
+            8
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            12
+          ]
+        }
+      ],
+      "widgets_values": [
+        2,
+        42
+      ],
+      "title": "06 · Speak with the original voices"
+    },
+    {
+      "id": 8,
+      "type": "MovieTranslatorReview",
+      "pos": [
+        860,
+        520
+      ],
+      "size": [
+        300,
+        80
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MovieTranslatorReview"
+      },
+      "inputs": [
+        {
+          "name": "plan",
+          "type": "MOVIE_TRANSLATOR_PLAN",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "plan",
+          "type": "MOVIE_TRANSLATOR_PLAN",
+          "links": [
+            9
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            13
+          ]
+        }
+      ],
+      "widgets_values": [],
+      "title": "07 · Review"
+    },
+    {
+      "id": 9,
+      "type": "MovieTranslatorExport",
+      "pos": [
+        1200,
+        520
+      ],
+      "size": [
+        560,
+        520
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MovieTranslatorExport"
+      },
+      "inputs": [
+        {
+          "name": "plan",
+          "type": "MOVIE_TRANSLATOR_PLAN",
+          "link": 9
+        },
+        {
+          "name": "approved_only",
+          "type": "BOOLEAN",
+          "link": null,
+          "widget": {
+            "name": "approved_only"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video_path",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            14
+          ]
+        }
+      ],
+      "widgets_values": [
+        false
+      ],
+      "title": "08 · Finished video"
+    },
+    {
+      "id": 10,
+      "type": "PreviewAny",
+      "pos": [
+        1380,
+        80
+      ],
+      "size": [
+        380,
+        360
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 10
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [],
+      "title": "Recognized speech"
+    },
+    {
+      "id": 11,
+      "type": "PreviewAny",
+      "pos": [
+        0,
+        1080
+      ],
+      "size": [
+        460,
+        230
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 11
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [],
+      "title": "Translation"
+    },
+    {
+      "id": 12,
+      "type": "PreviewAny",
+      "pos": [
+        500,
+        700
+      ],
+      "size": [
+        320,
+        340
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 12
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [],
+      "title": "Voices"
+    },
+    {
+      "id": 13,
+      "type": "PreviewAny",
+      "pos": [
+        860,
+        650
+      ],
+      "size": [
+        300,
+        390
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 13
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [],
+      "title": "What needs attention"
+    },
+    {
+      "id": 14,
+      "type": "PreviewAny",
+      "pos": [
+        1200,
+        1080
+      ],
+      "size": [
+        560,
+        230
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 14
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [],
+      "title": "Result"
+    },
+    {
+      "id": 15,
+      "type": "MarkdownNote",
+      "pos": [
+        500,
+        1080
+      ],
+      "size": [
+        660,
+        230
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "properties": {},
+      "inputs": [],
+      "outputs": [],
+      "widgets_values": [
+        "## How to use\n\n1. Choose an MP4 or MOV clip in **01** (up to 3 minutes, one mono or stereo track) and set its language in **04**.\n2. Start Ollama and click **Run**.\n3. Watch the video in **08**. **What needs attention** lists only doubtful lines.\n\n**Fix a line** in *corrections*, one per row, then run again. Only this line is spoken again:\n\n`5 | Dürfen wir uns kurz vorstellen?`\n\n**Choose a take** in *decisions*: `4 T2` · new takes: `3 redo1` · keep the original sound: `2 original`\n\nFor another film, clear *style*, *corrections* and *decisions*."
+      ],
+      "title": "How to use"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "VIDEO"
+    ],
+    [
+      2,
+      3,
+      0,
+      4,
+      0,
+      "MELROFORMERMODEL"
+    ],
+    [
+      3,
+      2,
+      1,
+      4,
+      1,
+      "AUDIO"
+    ],
+    [
+      4,
+      2,
+      0,
+      5,
+      0,
+      "MOVIE_TRANSLATOR_PROJECT"
+    ],
+    [
+      5,
+      4,
+      0,
+      5,
+      1,
+      "AUDIO"
+    ],
+    [
+      6,
+      5,
+      0,
+      6,
+      0,
+      "MOVIE_TRANSLATOR_ANALYSIS"
+    ],
+    [
+      7,
+      6,
+      0,
+      7,
+      0,
+      "MOVIE_TRANSLATOR_PLAN"
+    ],
+    [
+      8,
+      7,
+      0,
+      8,
+      0,
+      "MOVIE_TRANSLATOR_PLAN"
+    ],
+    [
+      9,
+      8,
+      0,
+      9,
+      0,
+      "MOVIE_TRANSLATOR_PLAN"
+    ],
+    [
+      10,
+      5,
+      1,
+      10,
+      0,
+      "STRING"
+    ],
+    [
+      11,
+      6,
+      1,
+      11,
+      0,
+      "STRING"
+    ],
+    [
+      12,
+      7,
+      1,
+      12,
+      0,
+      "STRING"
+    ],
+    [
+      13,
+      8,
+      1,
+      13,
+      0,
+      "STRING"
+    ],
+    [
+      14,
+      9,
+      1,
+      14,
+      0,
+      "STRING"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {},
+  "version": 0.4
+}

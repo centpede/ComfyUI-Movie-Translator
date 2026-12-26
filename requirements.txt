@@ -1,0 +1,5 @@
+# Use the PyTorch build supplied by ComfyUI.
+numpy
+scipy
+soundfile
+qwen-asr

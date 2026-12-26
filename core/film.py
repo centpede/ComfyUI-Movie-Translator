@@ -14,7 +14,8 @@ from .files import read_json, sha, write_json
 SCHEMA = "movie-translator/project/1"
 RATE = 44100            # original sound and separated voice
 SPEECH_RATE = 16000     # speech recognition
-MAX_SECONDS = 900
+TESTED_SECONDS = 900    # longest clip dubbed so far. Longer ones only cause a hint.
+MAX_SECONDS = 2700      # beyond this the speech recognition needs more than 12 GB of graphics memory
 MAX_DELTA = 5           # seconds of sound that may be missing or too much at the end
 
 
@@ -86,6 +87,21 @@ def check_media(probe):
                 channels=int(a["channels"]), sound_delay=float(delay))
 
 
+def _copy_exact(source, target, delay, samples):
+    """Shift the sound by its delay and make it exactly as long as the picture. In pieces, a long film needs gigabytes."""
+    with sf.SoundFile(str(source)) as src:
+        missing = samples - delay - src.frames
+        if abs(missing) > MAX_DELTA * RATE:
+            raise ValueError(f"Decoded sound differs from the picture by {missing / RATE:.2f} s")
+        with sf.SoundFile(str(target), "w", samplerate=RATE, channels=2, subtype="PCM_24", format="WAV") as out:
+            out.write(np.zeros((min(delay, samples), 2)))
+            while out.frames < samples:
+                x = src.read(min(1 << 20, samples - out.frames), dtype="float64", always_2d=True)
+                if not len(x):
+                    x = np.zeros((min(1 << 20, samples - out.frames), 2))
+                out.write(x)
+
+
 def import_film(source):
     source = Path(source).resolve()
     ffmpeg, ffprobe = config.tool("ffmpeg"), config.tool("ffprobe")
@@ -110,15 +126,9 @@ def import_film(source):
     try:
         subprocess.run([str(ffmpeg), "-v", "error", "-nostdin", "-y", "-i", str(source), "-map", f"0:{media['audio_stream']}",
             "-vn", "-ac", "2", "-ar", str(RATE), "-c:a", "pcm_s24le", str(raw)], check=True, timeout=1800)
-        x, _ = sf.read(str(raw), dtype="float64", always_2d=True)
+        _copy_exact(raw, folder / "original.wav", round(media["sound_delay"] * RATE), media["samples"])
     finally:
         raw.unlink(missing_ok=True)
-    x = np.pad(x, ((round(media["sound_delay"] * RATE), 0), (0, 0)))
-    missing = media["samples"] - len(x)
-    if abs(missing) > round(MAX_DELTA * RATE):
-        raise ValueError(f"Decoded sound differs from the picture by {missing / RATE:.2f} s")
-    x = np.pad(x, ((0, max(0, missing)), (0, 0)))[:media["samples"]]
-    sf.write(str(folder / "original.wav"), x, RATE, subtype="PCM_24")
     write_json(done, dict(schema=SCHEMA, media=media,
                           source=dict(path=str(source), name=source.name, bytes=source.stat().st_size, sha256=identity)))
     return Film(folder)

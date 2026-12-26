@@ -144,7 +144,7 @@ class Import(Base):
             dict(index=0, codec_type="video", duration="10", start_time="0"), dict(index=1, codec_type="audio", duration="10", start_time="0", channels=2)])
         self.assertEqual(films.check_media(good)["samples"], 441000)
         for change, message in ((lambda p: p["format"].update(format_name="matroska"), "MP4"), (lambda p: p["streams"].append(p["streams"][1]), "1 and 2"),
-                                (lambda p: p["streams"][0].update(duration="1000"), "limit is 15 minutes"), (lambda p: p["streams"][1].update(channels=0), "channels"),
+                                (lambda p: p["streams"][0].update(duration="3000"), "limit is 45 minutes"), (lambda p: p["streams"][1].update(channels=0), "channels"),
                                 (lambda p: p["streams"][1].update(start_time="9"), "differ"), (lambda p: p["streams"][1].update(duration="4"), "differ")):
             bad = json.loads(json.dumps(good))
             change(bad)

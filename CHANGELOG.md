@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+
+- Clips up to 45 minutes are accepted. Beyond 15 minutes a note says that this length is untested.
+- Import and analysis need less memory.
+
 ## 1.1.3
 
 - A speaker no longer jumps in loudness from line to line. A single stressed word does not decide for a whole line anymore.

@@ -130,10 +130,13 @@ def save_vocals(film, audio):
         raise ValueError(f"vocals: expected mono or stereo audio at {RATE} Hz")
     if wave.shape[-1] != film.project["media"]["samples"]:
         raise ValueError("vocals: length differs from the film. Connect the vocals output of the same run.")
-    y = wave[0].detach().cpu().float().numpy().T
-    if not np.isfinite(y).all():
-        raise ValueError("vocals: contains invalid samples")
-    sf.write(str(film.vocals), y, RATE, subtype="FLOAT")
+    y = wave[0].detach().cpu().float().numpy()
+    with sf.SoundFile(str(film.vocals), "w", samplerate=RATE, channels=len(y), subtype="FLOAT", format="WAV") as out:
+        for i in range(0, y.shape[1], 1 << 20):
+            piece = y[:, i:i + (1 << 20)].T
+            if not np.isfinite(piece).all():
+                raise ValueError("vocals: contains invalid samples")
+            out.write(piece)
 
 
 def analyze(film, vocals, language, transcriber=transcribe, aligner=align):

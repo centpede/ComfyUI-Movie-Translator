@@ -1,6 +1,6 @@
 # Movie Translator für ComfyUI
 
-**Version 1.1.3 · Synchronisiert Filme auf Deutsch · Sechs Nodes · GPL-3.0-only** · [English](../README.md)
+**Version 1.2.0 · Synchronisiert Filme auf Deutsch · Sechs Nodes · GPL-3.0-only** · [English](../README.md)
 
 Der Workflow gibt einem Filmausschnitt eine deutsche Tonspur, vollständig auf dem eigenen Rechner. Jeder Satz wird übersetzt, mit der geklonten Stimme der Originalfigur gesprochen und passend zur Mundbewegung eingesetzt. Musik, Geräusche und Bild bleiben unverändert.
 
@@ -71,7 +71,7 @@ Im Ordner `review` liegt je Satz eine Hördatei: zuerst das Original, dann T1, T
 
 ## Grenzen
 
-- Ausschnitte bis **15 Minuten**, MP4 oder MOV, eine Tonspur. Mehrkanalton wird auf Stereo gemischt. Der längste bisher synchronisierte Film ist der vollständige Kurzfilm [Tears of Steel](https://mango.blender.org/about) mit rund 12 Minuten.
+- Ausschnitte bis **15 Minuten** sind getestet, MP4 oder MOV, eine Tonspur. Bis 45 Minuten werden angenommen, sind aber ungetestet. Mehrkanalton wird auf Stereo gemischt. Der längste bisher synchronisierte Film ist der vollständige Kurzfilm [Tears of Steel](https://mango.blender.org/about) mit rund 12 Minuten.
 - Lange Ausschnitte brauchen Zeit: auf der unten genannten Grafikkarte rund 10 Sekunden je Aufnahme, bei zwei Aufnahmen je Satz. Ein abgebrochener Lauf macht mit **Run** dort weiter, wo er stand.
 - Zielsprache **Deutsch**
 - Die Zeit richtet sich nach dem Mund, die Lippen formen aber weiterhin die Originallaute.

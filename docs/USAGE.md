@@ -2,7 +2,7 @@
 
 ## The film
 
-One MP4 or MOV file with one picture and one audio track, up to 15 minutes. Surround sound is mixed down to stereo. Set the spoken language in **04** in English, for example `English` or `Spanish`.
+One MP4 or MOV file with one picture and one audio track. Clips are tested up to 15 minutes and accepted up to 45. Beyond that, the speech recognition would need more than 12 GB of graphics memory. Surround sound is mixed down to stereo. Set the spoken language in **04** in English, for example `English` or `Spanish`.
 
 This command turns most other video files into a suitable one without touching the picture:
 

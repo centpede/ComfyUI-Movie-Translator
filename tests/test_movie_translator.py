@@ -96,7 +96,7 @@ class Base(unittest.TestCase):
         plan.save_plan(self.film, p)
         return p
 
-    def synth(self, jobs, film, tick):
+    def synth(self, jobs, film, tick, progress):
         self.batches += 1
         out = {}
         for job in jobs:
@@ -144,8 +144,8 @@ class Import(Base):
             dict(index=0, codec_type="video", duration="10", start_time="0"), dict(index=1, codec_type="audio", duration="10", start_time="0", channels=2)])
         self.assertEqual(films.check_media(good)["samples"], 441000)
         for change, message in ((lambda p: p["format"].update(format_name="matroska"), "MP4"), (lambda p: p["streams"].append(p["streams"][1]), "1 and 2"),
-                                (lambda p: p["streams"][0].update(duration="400"), "limit"), (lambda p: p["streams"][1].update(channels=6), "stereo"),
-                                (lambda p: p["streams"][1].update(start_time="0.5"), "start at zero"), (lambda p: p["streams"][1].update(duration="8"), "differ")):
+                                (lambda p: p["streams"][0].update(duration="1000"), "limit is 15 minutes"), (lambda p: p["streams"][1].update(channels=0), "channels"),
+                                (lambda p: p["streams"][1].update(start_time="9"), "differ"), (lambda p: p["streams"][1].update(duration="4"), "differ")):
             bad = json.loads(json.dumps(good))
             change(bad)
             with self.assertRaisesRegex(ValueError, message):
@@ -164,10 +164,62 @@ class Import(Base):
             analysis.usable_words([item("Hold", .1, .3)], row)
 
     def test_broken_transcript(self):
-        a = dict(start_sample=0, end_sample=100, text="x")
-        for segments, turns in (([a], []), ([a], [dict(a, text="y")]), ([a, a], [a, a]), ([dict(a, text=" ")], [dict(a, text=" ")])):
+        a = dict(start_sample=0, end_sample=16000, text="x")
+        for segments, turns in (([a], []), ([a], [dict(a, text="y")]), ([dict(a, end_sample=1.5)], [dict(a, end_sample=1.5)])):
             with self.assertRaises(ValueError):
-                analysis.merge_turns(segments, turns, 1000)
+                analysis.merge_turns(segments, turns, 100000)
+
+    def merge(self, *spans, frames=160000):
+        rows = [dict(start_sample=round(a * 16000), end_sample=round(b * 16000), text=t) for a, b, t in spans]
+        got, notes = analysis.merge_turns(rows, [dict(x, speaker_id=f"S{i}") for i, x in enumerate(rows)], frames)
+        self.assertEqual([x["id"] for x in got], list(range(1, len(got) + 1)))
+        return [(x["start"], x["end"], x["text"]) for x in got], notes
+
+    def test_people_interrupt_each_other(self):
+        self.assertEqual(self.merge((0, 2, "a"), (1.5, 3, "b"))[0], [(0, 1.5, "a"), (1.5, 3, "b")])
+        self.assertEqual(self.merge((0, 2, "a"), (.5, 3, "b"))[0], [(0, 2, "a"), (2, 3, "b")])
+        rows, notes = self.merge((0, 4, "a"), (1, 1.5, "yes"), (5, 5, "zero"), (6, 7, " "), (9, 12, "end"))
+        self.assertEqual(rows, [(0, 4, "a"), (9, 10, "end")])
+        self.assertEqual(len(notes), 2)
+        self.assertIn("yes", notes[0])
+
+    def test_late_sound_or_picture_stays_in_sync(self):
+        """A click at a known moment must be at the same moment of the picture in the dubbed video."""
+        def click(path):
+            streams = json.loads(subprocess.check_output([PROBE, "-v", "error", "-show_streams", "-of", "json", path]))["streams"]
+            start = {s["codec_type"]: float(s["start_time"]) for s in streams}
+            subprocess.run([FF, "-v", "error", "-y", "-i", path, "-map", "0:a", "-ac", "1", "-c:a", "pcm_s16le", TMP / "click.wav"], check=True)
+            x, rate = sf.read(TMP / "click.wav")
+            return start["audio"] + np.argmax(np.abs(x)) / rate - start["video"]
+
+        rate = 44100
+        x = np.zeros((8 * rate, 2), "float32")
+        x[round(6.5 * rate):round(6.5 * rate) + 40] = .8
+        x[rate:3 * rate] += speech(2, 200, rate)[:, None]
+        sf.write(TMP / "x.wav", x, rate, subtype="PCM_16")
+        for name, offsets in (("sound", ["0", "0.7"]), ("picture", ["0.4", "0"])):
+            clip = TMP / f"late_{name}.mp4"
+            subprocess.run([FF, "-v", "error", "-y", "-itsoffset", offsets[0], "-f", "lavfi", "-i", "testsrc2=s=160x90:r=25:d=8", "-itsoffset", offsets[1], "-i", TMP / "x.wav",
+                "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-c:a", "aac", clip], check=True)
+            film = films.import_film(clip)
+            only = lambda *a: analysis.merge_turns([dict(start_sample=16000, end_sample=48000, text="Hold it!")], [dict(start_sample=16000, end_sample=48000, text="Hold it!", speaker_id="S01")], a[1])
+            heard, _ = sf.read(film.audio, dtype="float32", always_2d=True)
+            analysis.analyze(film, dict(waveform=heard.T[None].view(Tensor), sample_rate=rate), "English", only, lambda *a: [])
+            self.film = film
+            self.plan("1 | Halt es fest!")
+            self.record(1)
+            video, report = export.export(film)
+            self.assertIn("1 of 1", report)
+            self.assertAlmostEqual(click(video), click(clip), delta=.012, msg=name)
+
+    def test_surround_sound_is_mixed_down(self):
+        clip = TMP / "surround.mp4"
+        subprocess.run([FF, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=25:d=3", "-f", "lavfi", "-i", "sine=f=300:d=2.5", "-filter_complex",
+            "[1:a]pan=5.1|FL=c0|FR=c0|FC=c0|LFE=0*c0|BL=0*c0|BR=0*c0[a]", "-map", "0:v", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", clip], check=True)
+        film = films.import_film(clip)
+        self.assertEqual(film.project["media"]["channels"], 6)
+        info = sf.info(film.audio)
+        self.assertEqual((info.channels, info.frames), (2, 3 * 44100))      # short sound is filled with silence
 
 
 class Plan(Base):
@@ -223,6 +275,21 @@ class Translate(Base):
         self.assertEqual(translation.forget_automatic_texts(p, "m", ""), 0)
         self.assertEqual(translation.forget_automatic_texts(p, "m", "Drama"), 2)
         self.assertEqual([bool(s["german"]) for s in p["lines"]], [True, True, False, False])
+
+    def test_progress_is_kept_after_a_stop(self):
+        p, answer, calls = self.plan(""), self.answer(meaning="x", de="Hallo."), []
+
+        def ask(body):
+            calls.append(1)
+            if len(calls) == 2:
+                raise RuntimeError("stopped")
+            return answer(body)
+        with self.assertRaisesRegex(RuntimeError, "stopped"):
+            translation.translate(p, "m", "", "", chunk=3, ask=ask, progress=lambda done, total: plan.save_plan(self.film, p))
+        p = plan.load_plan(self.film)
+        self.assertEqual([bool(s["german"]) for s in p["lines"]], [True, True, True, False])
+        self.assertEqual(translation.forget_automatic_texts(p, "m", ""), 0)
+        self.assertEqual(translation.translate(p, "m", "", "", ask=answer), 1)
 
     def test_ollama_missing(self):
         with self.assertRaisesRegex(RuntimeError, "Ollama is not reachable"):
@@ -286,6 +353,20 @@ class Speak(Base):
         self.assertIn("3 of 4", export.export(self.film)[1])
         self.broken = False
         self.assertIn("New: 2, only adjusted: 0, unchanged: 6", self.record())
+
+    def test_stopped_run_keeps_spoken_takes(self):
+        self.plan()
+        normal = self.synth
+
+        def stopped(jobs, film, tick, progress):
+            normal(jobs[:5], film, tick, progress)
+            raise KeyboardInterrupt
+        self.synth = stopped
+        with self.assertRaises(KeyboardInterrupt):
+            self.record()
+        self.synth = normal
+        self.assertIn("New: 3, only adjusted: 5", self.record())
+        self.assertIn("4 of 4", export.export(self.film)[1])
 
     def test_all_failed(self):
         self.plan("3 | Haltet das Schiff!", "1 original\n2 original\n4 original")
@@ -389,6 +470,22 @@ class Export(Base):
         self.assertIn("3 T", report)
         self.assertLess(len(report.splitlines()), 8)
 
+    def test_mixing_in_pieces_changes_nothing(self):
+        n = sf.info(self.film.audio).frames
+        rng = np.random.default_rng(2)
+        spoken, mask = (.4 * rng.standard_normal(n)).astype("float32"), rng.random(n).astype("float32")
+        whole = export.mixed(self.film, spoken, mask, 0, n)
+        old = export.BLOCK
+        try:
+            export.BLOCK = 10 ** 9
+            peak = export.true_peak(self.film, spoken, mask)
+            export.BLOCK = 100003
+            self.assertAlmostEqual(export.true_peak(self.film, spoken, mask), peak, 9)
+            parts = [export.mixed(self.film, spoken, mask, i, min(n, i + export.BLOCK)) for i in range(0, n, export.BLOCK)]
+            self.assertTrue(np.array_equal(np.concatenate(parts), whole))
+        finally:
+            export.BLOCK = old
+
     def test_modified_take(self):
         self.plan()
         self.record(1)
@@ -417,7 +514,7 @@ class Package(Base):
 
     def test_nodes_run_in_order(self):
         old = voice.record
-        voice.record = lambda film, takes, seed, tick: old(film, takes, seed, checker=self.checker, synth=self.synth)
+        voice.record = lambda film, takes, seed, tick, progress: old(film, takes, seed, checker=self.checker, synth=self.synth, tick=tick, progress=progress)
         try:
             nodes = {k: v() for k, v in mt.NODE_CLASS_MAPPINGS.items()}
             p, _ = nodes["MovieTranslatorTranslate"].run(str(self.film.folder), False, "m", "", TEXTS, "")

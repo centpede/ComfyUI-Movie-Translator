@@ -5,7 +5,7 @@ from .core import analysis as _analysis
 from .core import config, export as _export, plan as _plan, review as _review, translation as _translation, voice as _voice
 from .core.film import Film, import_film
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 PROJECT, ANALYSIS, PLAN = "MOVIE_TRANSLATOR_PROJECT", "MOVIE_TRANSLATOR_ANALYSIS", "MOVIE_TRANSLATOR_PLAN"
 
@@ -88,8 +88,16 @@ class MovieTranslatorTranslate(_Always):
         translated = 0
         if translate:
             _free()
+            show = _progress("Translating line")
+
+            def saved(done, total):
+                _plan.save_plan(film, plan)     # a stopped run continues here
+                show(done, total)
+                _tick()
+
             _translation.forget_automatic_texts(plan, ollama_model.strip(), style)
-            translated = _translation.translate(plan, ollama_model.strip(), config.settings()["ollama_url"], style, film.analysis["language"])
+            translated = _translation.translate(plan, ollama_model.strip(), config.settings()["ollama_url"], style,
+                                                film.analysis["language"], progress=saved)
             _plan.save_plan(film, plan)
         return str(film.folder), _plan.report(plan, corrected, translated)
 
@@ -106,7 +114,7 @@ class MovieTranslatorSpeak(_Always):
 
     def run(self, plan, takes_per_line, start_seed):
         _free()
-        return plan, _voice.record(Film(plan), takes_per_line, start_seed, tick=_tick)
+        return plan, _voice.record(Film(plan), takes_per_line, start_seed, tick=_tick, progress=_progress("Take"))
 
 
 class MovieTranslatorReview(_Always):
@@ -144,6 +152,27 @@ def _tick():
     except ImportError:
         return
     throw_exception_if_processing_interrupted()
+
+
+def _progress(label):
+    """Progress bar in the node, and a line in the console every tenth step."""
+    state = dict(bar=None, total=None, shown=-1)
+
+    def show(done, total):
+        if state["total"] != total:
+            try:
+                from comfy.utils import ProgressBar
+                state["bar"] = ProgressBar(total)
+            except ImportError:
+                state["bar"] = None
+            state.update(total=total, shown=-1)
+        if done != state["shown"]:
+            if state["bar"]:
+                state["bar"].update_absolute(done, total)
+            if done // 10 > max(0, state["shown"]) // 10 or done == total:
+                print(f"[Movie Translator] {label} {done} of {total}", flush=True)
+            state["shown"] = done
+    return show
 
 
 def _free():

@@ -14,9 +14,8 @@ from .files import read_json, sha, write_json
 SCHEMA = "movie-translator/project/1"
 RATE = 44100            # original sound and separated voice
 SPEECH_RATE = 16000     # speech recognition
-MAX_SECONDS = 180
-MAX_DELTA = Fraction(1, 8)
-START_TOLERANCE = Fraction(1, 1000)
+MAX_SECONDS = 900
+MAX_DELTA = 5           # seconds of sound that may be missing or too much at the end
 
 
 class Film:
@@ -72,17 +71,19 @@ def check_media(probe):
     if len(video) != 1 or len(audio) != 1 or video[0].get("disposition", {}).get("attached_pic"):
         raise ValueError(f"Exactly one video and one audio track are required, found {len(video)} and {len(audio)}")
     v, a = video[0], audio[0]
-    for label, item in (("container", probe["format"]), ("video", v), ("audio", a)):
-        if abs(_fraction(item.get("start_time"), f"{label} start")) > START_TOLERANCE:
-            raise ValueError(f"The {label} does not start at zero. Re-export the clip first.")
-    length, sound = _duration(v), _duration(a)
+    # Many files start picture or sound a little later. Time zero is the earlier of the two, as in every player.
+    picture, speech = (_fraction(s.get("start_time"), "start time") for s in (v, a))
+    zero = min(picture, speech)
+    delay = speech - zero
+    length, sound = _duration(v) + picture - zero, _duration(a) + delay
     if not 0 < length <= MAX_SECONDS:
-        raise ValueError(f"The clip is {float(length):.0f} s long, the current limit is {MAX_SECONDS} s")
+        raise ValueError(f"The clip is {float(length) / 60:.1f} minutes long, the current limit is {MAX_SECONDS // 60} minutes")
     if abs(length - sound) > MAX_DELTA:
         raise ValueError(f"Audio and video differ in length by {float(sound - length):.2f} s")
-    if int(a.get("channels", 0)) not in (1, 2):
-        raise ValueError("Only mono and stereo sound is supported")
-    return dict(video_stream=v["index"], audio_stream=a["index"], seconds=float(length), samples=round(length * RATE))
+    if int(a.get("channels", 0)) < 1:
+        raise ValueError("The audio track has no channels")
+    return dict(video_stream=v["index"], audio_stream=a["index"], seconds=float(length), samples=round(length * RATE),
+                channels=int(a["channels"]), sound_delay=float(delay))
 
 
 def import_film(source):
@@ -108,10 +109,11 @@ def import_film(source):
     raw = folder / "decoded.tmp.wav"
     try:
         subprocess.run([str(ffmpeg), "-v", "error", "-nostdin", "-y", "-i", str(source), "-map", f"0:{media['audio_stream']}",
-            "-vn", "-ac", "2", "-ar", str(RATE), "-c:a", "pcm_s24le", str(raw)], check=True, timeout=600)
+            "-vn", "-ac", "2", "-ar", str(RATE), "-c:a", "pcm_s24le", str(raw)], check=True, timeout=1800)
         x, _ = sf.read(str(raw), dtype="float64", always_2d=True)
     finally:
         raw.unlink(missing_ok=True)
+    x = np.pad(x, ((round(media["sound_delay"] * RATE), 0), (0, 0)))
     missing = media["samples"] - len(x)
     if abs(missing) > round(MAX_DELTA * RATE):
         raise ValueError(f"Decoded sound differs from the picture by {missing / RATE:.2f} s")

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- Clips up to 15 minutes instead of 3.
+- A stopped run continues with the lines and takes that are already finished.
+- Progress in the translation and speaking nodes.
+- Surround sound is accepted and mixed down to stereo.
+- People who interrupt each other no longer stop the analysis.
+- Files whose picture or sound starts slightly later are accepted and stay in sync.
+
 ## 1.0.0
 
 - Six nodes and one workflow from the film to the finished video.

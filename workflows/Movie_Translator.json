@@ -672,7 +672,7 @@
       "inputs": [],
       "outputs": [],
       "widgets_values": [
-        "## How to use\n\n1. Choose an MP4 or MOV clip in **01** (up to 3 minutes, one mono or stereo track) and set its language in **04**.\n2. Start Ollama and click **Run**.\n3. Watch the video in **08**. **What needs attention** lists only doubtful lines.\n\n**Fix a line** in *corrections*, one per row, then run again. Only this line is spoken again:\n\n`5 | Dürfen wir uns kurz vorstellen?`\n\n**Choose a take** in *decisions*: `4 T2` · new takes: `3 redo1` · keep the original sound: `2 original`\n\nFor another film, clear *style*, *corrections* and *decisions*."
+        "## How to use\n\n1. Choose an MP4 or MOV clip in **01** (up to 15 minutes, one audio track) and set its language in **04**.\n2. Start Ollama and click **Run**.\n3. Watch the video in **08**. **What needs attention** lists only doubtful lines.\n\n**Fix a line** in *corrections*, one per row, then run again. Only this line is spoken again:\n\n`5 | Dürfen wir uns kurz vorstellen?`\n\n**Choose a take** in *decisions*: `4 T2` · new takes: `3 redo1` · keep the original sound: `2 original`\n\nFor another film, clear *style*, *corrections* and *decisions*."
       ],
       "title": "How to use"
     }

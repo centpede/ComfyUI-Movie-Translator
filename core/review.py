@@ -1,10 +1,9 @@
 """Listening files and a short report that lists only what needs attention."""
 import numpy as np
-import soundfile as sf
 from scipy.signal import resample_poly
 
 from . import timing
-from .files import RATE, read_mono, write_mono
+from .files import RATE, read_mono, read_speech, write_mono
 from .film import SPEECH_RATE
 from .plan import load_plan
 from .voice import current, load_takes, numbered, ranked
@@ -28,7 +27,7 @@ def why_original(line, takes):
 
 def review(film):
     plan, takes = load_plan(film), load_takes(film)
-    x, _ = sf.read(str(film.speech), dtype="float32")
+    x = read_speech(film.speech)
     film.review.mkdir(exist_ok=True)
     full, short = ["Each file plays the original first, then T1, T2 and so on.", ""], []
     for s, r in zip(plan["lines"], film.analysis["segments"]):

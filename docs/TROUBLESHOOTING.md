@@ -8,7 +8,7 @@
 | `Ollama is not reachable` | Start Ollama. `ollama list` must show the model. |
 | `Ollama error 404` | Run the `ollama pull` command from the message. |
 | `Confucius4-TTS is not installed` | Run the installation script, or correct `confucius_dir`. |
-| `Exactly one video and one audio track` | Export the clip with a single track. |
+| `Exactly one video and one audio track` | Export the clip with a single track, for example with the command in [Controls](USAGE.md#the-film). |
 | `corrections, row 1` | Write only `5 \| German text`, without the name of the field. |
 | A line stays English | The report under **Result** gives the reason. Usually the text is too long: enter a shorter one in corrections. |
 | Wrong voice for a line | Assign the speaker, for example `12 \| - \| S02`. |

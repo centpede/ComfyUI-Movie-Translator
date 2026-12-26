@@ -1,6 +1,6 @@
 # ComfyUI-Movie-Translator
 
-**1.0.0 · Dubs films into German · Six custom nodes · GPL-3.0-only**
+**1.1.0 · Dubs films into German · Six custom nodes · GPL-3.0-only**
 
 Give a film clip a German voice track, fully local. Every line is translated, spoken with the cloned voice of its original speaker and placed where the mouth moves. Music, noise and picture stay untouched.
 
@@ -43,7 +43,7 @@ Give a film clip a German voice track, fully local. Every line is translated, sp
 
 A graphics card with 12 GB of memory is the reference: Windows 11, NVIDIA RTX 4000 Ada Generation Laptop GPU, 64 GB RAM. Other systems have not been verified.
 
-- Clips up to **3 minutes**, MP4 or MOV, one mono or stereo track
+- Clips up to **15 minutes**, MP4 or MOV, one audio track. Surround sound is mixed down to stereo.
 - Target language **German**. The source language must be supported by the [recognition models](docs/MODELS.md).
 - The timing follows the mouth, but lips still form the original sounds.
 - Speakers with less than 0.4 seconds of clean speech keep their original sound. People talking at the same time are not separated.

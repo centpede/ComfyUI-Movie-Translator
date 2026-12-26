@@ -1,4 +1,5 @@
 """JSON, hashes and mono audio."""
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -49,6 +50,19 @@ def read_mono(path, rate=RATE):
         g = math.gcd(sr, rate)
         x = resample_poly(x, rate // g, sr // g).astype("float32")
     return x
+
+
+@lru_cache(maxsize=1)
+def _load(path, *_):
+    x, _ = sf.read(path, dtype="float32")
+    x.setflags(write=False)
+    return x
+
+
+def read_speech(path):
+    """The 16 kHz speech of the whole film. It is needed for every line, so it stays in memory until the file changes."""
+    info = Path(path).stat()
+    return _load(str(path), info.st_mtime_ns, info.st_size)
 
 
 def write_mono(path, x, rate=RATE):

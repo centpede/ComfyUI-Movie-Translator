@@ -3,9 +3,8 @@ import math
 import subprocess
 
 import numpy as np
-import soundfile as sf
 
-from .files import RATE, read_mono, write_mono
+from .files import RATE, read_mono, read_speech, write_mono
 from .film import SPEECH_RATE
 
 VERSION = 1
@@ -56,7 +55,7 @@ def pitch(x, rate):
 
 def slot(film, rows, i):
     """Samples available for line i: the comfortable length, and the longest one including a free pause."""
-    x, _ = sf.read(str(film.speech), dtype="float32")
+    x = read_speech(film.speech)
     r, b = rows[i], rows[i]["end_sample"]
     after = rows[i + 1]["start_sample"] if i + 1 < len(rows) else len(x)
     step, extra = SPEECH_RATE // 100, 0
@@ -73,7 +72,7 @@ def mouth(film, row):
     if not row["words"]:
         return None
     first, last = row["words"][0]["start"], max(w["end"] for w in row["words"])
-    x, sr = sf.read(str(film.speech), dtype="float32")
+    x, sr = read_speech(film.speech), SPEECH_RATE
     level = lambda t: 10 * math.log10(float(np.mean(x[max(0, round(t * sr)):round((t + .05) * sr)] ** 2)) + 1e-9)
     # Word times are rounded to 80 ms. The steepest rise just before is the more exact onset.
     low = max(row["start"], first - .16)

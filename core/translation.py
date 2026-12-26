@@ -19,7 +19,7 @@ def forget_automatic_texts(plan, model, style):
     return len(lines)
 
 
-def translate(plan, model, url, style, language="English", chunk=8, ask=None):
+def translate(plan, model, url, style, language="English", chunk=8, ask=None, progress=lambda done, total: None):
     """Fill empty lines only. The surrounding dialogue is always sent along as context."""
     lines = plan["lines"]
     todo = [s for s in lines if not s["german"] and s["status"] == "open"]
@@ -48,7 +48,8 @@ def translate(plan, model, url, style, language="English", chunk=8, ask=None):
             if not text:
                 raise RuntimeError(f"Line {s['id']}: the translation is empty")
             set_line(s, text)
-    plan["translator"] = dict(model=model, url=url, style=style)
+        plan["translator"] = dict(model=model, url=url, style=style)
+        progress(min(i + chunk, len(todo)), len(todo))
     return len(todo)
 
 

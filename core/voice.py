@@ -7,11 +7,11 @@ import time
 import uuid
 
 import numpy as np
-import soundfile as sf
 
 from . import config, timing
 from .checker import Checker, judge
-from .files import RATE, digest, read_json, read_mono, sha, write_json, write_mono
+from .files import RATE, digest, read_json, read_mono, read_speech, sha, write_json, write_mono
+from .film import SPEECH_RATE
 from .numbers import spoken
 from .plan import load_plan, save_plan
 from .translation import shorten
@@ -67,7 +67,7 @@ def score(take):
 # ---------- Voices ----------
 def reference(film, rows, lines, speaker):
     """The longest clean lines of a speaker, about 6 to 10 seconds."""
-    x, sr = sf.read(str(film.speech), dtype="float32")
+    x, sr = read_speech(film.speech), SPEECH_RATE
     mine = {s["id"] for s in lines if s["speaker"] == speaker}
     pool = []
     for r in rows:
@@ -103,7 +103,7 @@ def confucius_python(folder):
     return next((p for p in found if p.is_file() and (folder / "confuciustts").is_dir()), None)
 
 
-def run_confucius(jobs, film, tick):
+def run_confucius(jobs, film, tick, progress=lambda done, total: None):
     """One process for all lines, so the model loads only once. Returns {id: {ok, ...}}"""
     base, device = Path(config.settings()["confucius_dir"]), config.settings()["device"]
     python = confucius_python(base)
@@ -120,6 +120,7 @@ def run_confucius(jobs, film, tick):
         try:
             while p.poll() is None:
                 tick()
+                progress(sum(Path(job["out"]).is_file() for job in jobs), len(jobs))
                 if time.monotonic() > limit:
                     raise RuntimeError(f"Confucius4 takes too long, see {log}")
                 time.sleep(.5)
@@ -153,7 +154,7 @@ def fit_take(folder, limit, longest, lips, ffmpeg):
                 late=late, tempo=round(tempo, 3), clipped=int(np.sum(np.abs(y) >= .999)), pitch=timing.pitch(y, RATE))
 
 
-def _record(film, takes, seed, checker, synth, tick):
+def _record(film, takes, seed, checker, synth, tick, progress):
     plan, rows = load_plan(film), film.analysis["segments"]
     missing = [str(s["id"]) for s in plan["lines"] if s["status"] == "open" and not s["german"]]
     if missing:
@@ -192,11 +193,15 @@ def _record(film, takes, seed, checker, synth, tick):
                 else:
                     refit.append(tid)
                 continue
+            if raw and old is None:
+                refit.append(tid)       # spoken in a run that was stopped before the take was finished
+                continue
+            (folder / "raw.wav").unlink(missing_ok=True)
             folder.mkdir(exist_ok=True)
             jobs.append(dict(id=tid, text=spec["say"], reference=str(voice["path"]), seed=spec["seed"], out=str(folder / "raw.wav")))
     if jobs:
         print(f"[Movie Translator] Speaking {len(jobs)} takes", flush=True)
-    done = synth(jobs, film, tick) if jobs else {}
+    done = synth(jobs, film, tick, progress) if jobs else {}
     failed = []
     for tid in [*refit, *(job["id"] for job in jobs)]:
         tick()
@@ -215,8 +220,9 @@ def _record(film, takes, seed, checker, synth, tick):
     if pending:
         print(f"[Movie Translator] Checking {len(pending)} takes", flush=True)
         with checker() as listen:
-            for t in pending:
+            for n, t in enumerate(pending):
                 tick()
+                progress(n, len(pending))
                 heard, tails = listen(film.takes / t["id"] / "take.wav", t["spec"]["text"])
                 t.update(heard=heard, check=judge(t["spec"]["text"], heard, tails, t["seconds"]))
                 t["score"] = score(t)
@@ -234,10 +240,10 @@ def too_long(plan, takes):
     return out
 
 
-def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, tick=lambda: None):
+def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, tick=lambda: None, progress=lambda done, total: None):
     """Record all open lines. Lines that are too long are shortened and spoken again, at most twice."""
     checker = checker or (lambda: Checker(config.tool("checker_model"), config.settings()["device"]))
-    report, changes = _record(film, takes, seed, checker, synth, tick), []
+    report, changes = _record(film, takes, seed, checker, synth, tick, progress), []
     for _ in range(2):
         plan = load_plan(film)
         late = too_long(plan, load_takes(film))
@@ -254,5 +260,5 @@ def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, 
             break
         save_plan(film, plan)
         changes += new
-        report = _record(film, takes, seed, checker, synth, tick)
+        report = _record(film, takes, seed, checker, synth, tick, progress)
     return "\n".join([*report, *changes])

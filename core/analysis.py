@@ -14,7 +14,8 @@ from . import config
 from .files import digest, read_json, sha, write_json
 from .film import RATE, SPEECH_RATE
 
-VERSION = 1
+VERSION = 2
+MIN_LINE = .2            # seconds
 
 
 def letters(text):
@@ -32,19 +33,31 @@ def merge_turns(segments, turns, frames):
     """MOSS writes text and speakers separately. Both must describe the same intervals."""
     if len(segments) != len(turns):
         raise ValueError("Transcription and speaker list have different lengths")
-    rows, previous = [], 0
+    found, notes = [], []
     for i, (s, t) in enumerate(zip(segments, turns), 1):
         if any(s[k] != t[k] for k in ("start_sample", "end_sample", "text")):
             raise ValueError(f"Transcription and speaker list differ at line {i}")
         a, b, text = s["start_sample"], s["end_sample"], s["text"]
-        if type(a) is not int or type(b) is not int or not previous <= a < b <= frames:
-            raise ValueError(f"Invalid or overlapping time span at line {i}")
-        if not isinstance(text, str) or not text.strip():
-            raise ValueError(f"Empty text at line {i}")
-        rows.append(dict(id=i, start=a / SPEECH_RATE, end=b / SPEECH_RATE, start_sample=a, end_sample=b,
-                         speaker=(t.get("speaker_id") or "").strip() or "S??", text=text.strip(), words=[]))
-        previous = b
-    return rows
+        if type(a) is not int or type(b) is not int or not isinstance(text, str):
+            raise ValueError(f"Invalid entry at line {i}")
+        if text.strip():
+            found.append([max(0, a), min(b, frames), (t.get("speaker_id") or "").strip() or "S??", text.strip()])
+    # People interrupt each other. The new speaker keeps the beginning, unless that would cost half of the line before.
+    found.sort(key=lambda r: r[0])
+    kept = []
+    for row in found:
+        if kept and row[0] < kept[-1][1]:
+            before = kept[-1]
+            if row[0] - before[0] >= (before[1] - before[0]) / 2:
+                before[1] = row[0]
+            else:
+                row[0] = before[1]
+        if row[1] - row[0] < MIN_LINE * SPEECH_RATE:
+            notes.append(f"Not dubbed, too short or covered by another voice at {row[0] / SPEECH_RATE:.1f} s: {row[3]}")
+        else:
+            kept.append(row)
+    return [dict(id=i, start=a / SPEECH_RATE, end=b / SPEECH_RATE, start_sample=a, end_sample=b, speaker=speaker, text=text, words=[])
+            for i, (a, b, speaker, text) in enumerate(kept, 1)], notes
 
 
 def usable_words(items, row):
@@ -70,8 +83,12 @@ def transcribe(wav, frames, cli, model, device, log):
         cmd = [str(cli), "--task", "asr", "--family", "moss_transcribe_diarize", "--model", str(model), "--backend", device,
                "--mode", "offline", "--audio", str(wav), "--text-out", str(tmp / "text.txt"),
                "--segments-out", str(tmp / "segments.json"), "--turns-out", str(tmp / "turns.json"), "--metrics"]
+        if frames > 240 * SPEECH_RATE:
+            # The default of 5120 tokens is not enough for long dialogue. Reaching the limit is an error, never a silent cut.
+            cmd += ["--request-option", f"max_tokens={5120 + 10 * frames // SPEECH_RATE}"]
         with log.open("wb") as stream:
-            subprocess.run(cmd, cwd=str(cli.parent), stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=900)
+            subprocess.run(cmd, cwd=str(cli.parent), stdout=stream, stderr=subprocess.STDOUT, check=True,
+                           timeout=900 + 4 * frames // SPEECH_RATE)
         return merge_turns(read_json(tmp / "segments.json"), read_json(tmp / "turns.json"), frames)
 
 
@@ -127,7 +144,7 @@ def analyze(film, vocals, language, transcriber=transcribe, aligner=align):
     cli, moss, words = config.tool("audiocpp_cli"), config.tool("moss_model"), config.tool("aligner_model")
     save_vocals(film, vocals)
     subprocess.run([str(config.tool("ffmpeg")), "-v", "error", "-nostdin", "-y", "-i", str(film.vocals), "-ac", "1",
-        "-ar", str(SPEECH_RATE), "-c:a", "pcm_s16le", str(film.speech)], check=True, timeout=600)
+        "-ar", str(SPEECH_RATE), "-c:a", "pcm_s16le", str(film.speech)], check=True, timeout=1800)
     pcm, _ = sf.read(str(film.speech), dtype="int16")
     key = digest(dict(version=VERSION, language=language, samples=len(pcm), device=values["device"],
                       speech=sha(film.speech), moss=stamp(moss), aligner=stamp(words)))
@@ -135,9 +152,9 @@ def analyze(film, vocals, language, transcriber=transcribe, aligner=align):
     if path.is_file() and read_json(path).get("key") == key:
         return read_json(path), True
     print("[Movie Translator] Recognizing speech and speakers", flush=True)
-    rows = transcriber(film.speech, len(pcm), cli, moss, values["device"], film.folder / "transcription.log")
+    rows, notes = transcriber(film.speech, len(pcm), cli, moss, values["device"], film.folder / "transcription.log")
     print("[Movie Translator] Measuring word times", flush=True)
-    problems = aligner(film.speech, rows, words, language, values["device"]) if rows else []
+    problems = notes + (aligner(film.speech, rows, words, language, values["device"]) if rows else [])
     result = dict(schema="movie-translator/analysis/1", key=key, language=language, segments=rows, problems=problems)
     write_json(path, result)
     return result, False

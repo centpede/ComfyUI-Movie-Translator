@@ -22,14 +22,35 @@ def loudness(x):
     return float(np.sqrt(np.percentile(np.mean(y.astype("float64") ** 2, axis=1), 80) + 1e-12))
 
 
+BLOCK = 30 * RATE        # a long film is mixed in pieces, so memory use stays small
+EDGE = 64                # samples around a piece that the peak measurement needs
+
+
+def mixed(film, voice, mask, start, stop):
+    """Original sound minus the separated voice of the dubbed lines plus the German voice."""
+    original, _ = sf.read(str(film.audio), start=start, stop=stop, dtype="float64", always_2d=True)
+    vocals, _ = sf.read(str(film.vocals), start=start, stop=stop, dtype="float64", always_2d=True)
+    return original - vocals * mask[start:stop, None] + voice[start:stop, None]
+
+
+def true_peak(film, voice, mask):
+    """Highest level between the samples, measured with fourfold oversampling."""
+    peak, n = 0., len(voice)
+    for start in range(0, n, BLOCK):
+        lo, hi = max(0, start - EDGE), min(n, start + BLOCK + EDGE)
+        for channel in mixed(film, voice, mask, lo, hi).T:
+            y = resample_poly(channel, 4, 1)[4 * (start - lo):4 * (min(n, start + BLOCK) - lo)]
+            peak = max(peak, float(np.max(np.abs(y))))
+    return peak
+
+
 def export(film, approved_only=False):
     """Returns (video or None, report)."""
     plan, takes = load_plan(film), load_takes(film)
-    original, _ = sf.read(str(film.audio), dtype="float64", always_2d=True)
-    vocals, _ = sf.read(str(film.vocals), dtype="float64", always_2d=True)
-    if len(vocals) != len(original):
+    length = sf.info(str(film.audio)).frames
+    if sf.info(str(film.vocals)).frames != length:
         raise ValueError("Original sound and separated voice differ in length")
-    voice, mask = np.zeros(len(original)), np.zeros(len(original))
+    voice, mask = np.zeros(length, "float32"), np.zeros(length, "float32")
     timeline, last, fade = [], 0, round(.012 * RATE)
     for s, r in zip(plan["lines"], film.analysis["segments"]):
         take = None
@@ -49,10 +70,11 @@ def export(film, approved_only=False):
         a, b = (round(r[k] * RATE / SPEECH_RATE) for k in ("start_sample", "end_sample"))
         left = a + round((timing.MARGIN + take["lead"]) * RATE)
         right = left + len(y)
-        if left < last or right > len(original):
+        if left < last or right > length:
             raise ValueError(f"Line {s['id']}: the take overlaps the previous line or the end of the film")
         last = right
-        gain = min(3., loudness(vocals[a:b].mean(axis=1)) / loudness(y), .84 / np.max(np.abs(y)))
+        spoken = sf.read(str(film.vocals), start=a, stop=b, dtype="float64", always_2d=True)[0].mean(axis=1)
+        gain = min(3., loudness(spoken) / loudness(y), .84 / np.max(np.abs(y)))
         voice[left:right] += y * gain
         mask[a:b] = 1
         lo, hi = max(0, a - fade), min(len(mask), b + fade)
@@ -64,18 +86,19 @@ def export(film, approved_only=False):
     kept = [f"Line {t['id']} stays original: {t['reason']}" for t in timeline if t["used"] == "original"]
     if not german:
         return None, "\n".join(["No video was made, because no line has a German take.", *kept])
-    mix = original - vocals * mask[:, None] + voice[:, None]
-    scale = min(1., .89 / max(float(np.max(np.abs(resample_poly(c, 4, 1)))) for c in mix.T))
     source = Path(film.project["source"]["path"])
     if not source.is_file() or sha(source) != film.project["source"]["sha256"]:
         raise FileNotFoundError(f"The original video was moved or changed: {source}. Run the workflow from the start.")
     name = f"{source.stem}_DE_{time.strftime('%Y%m%d-%H%M%S')}"
     dest, wav = film.folder / f"{name}.mp4", film.folder / "mix.tmp.wav"
     try:
-        sf.write(str(wav), mix * scale, RATE, subtype="PCM_24")
+        scale = min(1., .89 / true_peak(film, voice, mask))
+        with sf.SoundFile(str(wav), "w", samplerate=RATE, channels=2, subtype="PCM_24", format="WAV") as out:
+            for start in range(0, length, BLOCK):
+                out.write(mixed(film, voice, mask, start, min(length, start + BLOCK)) * scale)
         subprocess.run([str(config.tool("ffmpeg")), "-v", "error", "-nostdin", "-y", "-i", str(source), "-i", str(wav),
             "-map", f"0:{film.project['media']['video_stream']}", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k",
-            "-metadata:s:a:0", "language=deu", "-movflags", "+faststart", str(dest)], check=True, timeout=600)
+            "-metadata:s:a:0", "language=deu", "-movflags", "+faststart", str(dest)], check=True, timeout=3600)
     finally:
         wav.unlink(missing_ok=True)
     write_json(film.folder / f"{name}.json", dict(scale=scale, timeline=timeline))

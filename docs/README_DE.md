@@ -6,6 +6,10 @@ Der Workflow gibt einem Filmausschnitt eine deutsche Tonspur, vollständig auf d
 
 ![Drei Dialogzeilen auf Englisch und Deutsch. Jede deutsche Zeile hat dieselbe Figur und dieselbe Position wie das Original, die Musik darunter bleibt gleich.](images/overview.webp)
 
+**[Einen vollständig synchronisierten Kurzfilm ansehen](https://github.com/centpede/ComfyUI-Movie-Translator/releases/latest)** · Download unter *Assets*
+
+<sub>Tears of Steel, (CC) Blender Foundation | mango.blender.org, CC BY 3.0. Geändert: englische Dialoge durch KI-erzeugte deutsche Stimmen ersetzt.</sub>
+
 ## Was der Workflow kann
 
 - **Figuren erkennen.** Mehrere Personen in einer Szene behalten jeweils ihre eigene Stimme.

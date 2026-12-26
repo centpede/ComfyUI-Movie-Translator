@@ -67,7 +67,8 @@ Im Ordner `review` liegt je Satz eine Hördatei: zuerst das Original, dann T1, T
 
 ## Grenzen
 
-- Ausschnitte bis **15 Minuten**, MP4 oder MOV, eine Tonspur. Mehrkanalton wird auf Stereo gemischt.
+- Ausschnitte bis **15 Minuten**, MP4 oder MOV, eine Tonspur. Mehrkanalton wird auf Stereo gemischt. Der längste bisher synchronisierte Film ist der vollständige Kurzfilm [Tears of Steel](https://mango.blender.org/about) mit rund 12 Minuten.
+- Einzelne Stellen können leiser ausfallen als erwartet. Das wird gerade untersucht.
 - Lange Ausschnitte brauchen Zeit: auf der unten genannten Grafikkarte rund 10 Sekunden je Aufnahme, bei zwei Aufnahmen je Satz. Ein abgebrochener Lauf macht mit **Run** dort weiter, wo er stand.
 - Zielsprache **Deutsch**
 - Die Zeit richtet sich nach dem Mund, die Lippen formen aber weiterhin die Originallaute.

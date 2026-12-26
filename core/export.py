@@ -5,7 +5,7 @@ import subprocess
 import time
 
 import numpy as np
-from scipy.signal import resample_poly
+from scipy.ndimage import minimum_filter1d, uniform_filter1d
 import soundfile as sf
 
 from . import config, timing
@@ -23,7 +23,9 @@ def loudness(x):
 
 
 BLOCK = 30 * RATE        # a long film is mixed in pieces, so memory use stays small
-EDGE = 64                # samples around a piece that the peak measurement needs
+CEILING = .999           # the sum may be as loud as the original file, but never clip
+VOICE_CEILING = .84
+REACH = round(.040 * RATE)      # the level is lowered this long before and after a peak, so it cannot be heard as a jump
 
 
 def mixed(film, voice, mask, start, stop):
@@ -33,15 +35,26 @@ def mixed(film, voice, mask, start, stop):
     return original - vocals * mask[start:stop, None] + voice[start:stop, None]
 
 
-def true_peak(film, voice, mask):
-    """Highest level between the samples, measured with fourfold oversampling."""
-    peak, n = 0., len(voice)
+def headroom(peaks, ceiling, reach):
+    """Gain below 1 only around samples above the ceiling, with smooth transitions. Everything else stays at exactly 1."""
+    gain = np.minimum(1., ceiling / np.maximum(peaks, 1e-9))
+    if gain.min() >= 1:
+        return gain
+    gain = minimum_filter1d(gain, 2 * reach + 1, mode="nearest")
+    for _ in range(2):
+        gain = uniform_filter1d(gain, 2 * (reach // 2) + 1, mode="nearest")
+    return np.minimum(gain, 1.)
+
+
+def level(film, voice, mask):
+    """Gain curve for the whole film. Only the moments that would clip are lowered, not the film."""
+    n, out = len(voice), np.ones(len(voice), "float32")
     for start in range(0, n, BLOCK):
-        lo, hi = max(0, start - EDGE), min(n, start + BLOCK + EDGE)
-        for channel in mixed(film, voice, mask, lo, hi).T:
-            y = resample_poly(channel, 4, 1)[4 * (start - lo):4 * (min(n, start + BLOCK) - lo)]
-            peak = max(peak, float(np.max(np.abs(y))))
-    return peak
+        stop = min(n, start + BLOCK)
+        lo, hi = max(0, start - 3 * REACH), min(n, stop + 3 * REACH)
+        peaks = np.abs(mixed(film, voice, mask, lo, hi)).max(axis=1)
+        out[start:stop] = headroom(peaks, CEILING, REACH)[start - lo:stop - lo]
+    return out
 
 
 def export(film, approved_only=False):
@@ -74,8 +87,10 @@ def export(film, approved_only=False):
             raise ValueError(f"Line {s['id']}: the take overlaps the previous line or the end of the film")
         last = right
         spoken = sf.read(str(film.vocals), start=a, stop=b, dtype="float64", always_2d=True)[0].mean(axis=1)
-        gain = min(3., loudness(spoken) / loudness(y), .84 / np.max(np.abs(y)))
-        voice[left:right] += y * gain
+        # As loud as the original voice. Single peaks are lowered by up to 6 dB instead of making the whole line quieter.
+        gain = min(3., loudness(spoken) / loudness(y), 2 * VOICE_CEILING / np.max(np.abs(y)))
+        y = y * gain
+        voice[left:right] += y * headroom(np.abs(y), VOICE_CEILING, round(.005 * RATE))
         mask[a:b] = 1
         lo, hi = max(0, a - fade), min(len(mask), b + fade)
         mask[lo:a] = np.maximum(mask[lo:a], np.linspace(0, 1, a - lo))
@@ -92,14 +107,15 @@ def export(film, approved_only=False):
     name = f"{source.stem}_DE_{time.strftime('%Y%m%d-%H%M%S')}"
     dest, wav = film.folder / f"{name}.mp4", film.folder / "mix.tmp.wav"
     try:
-        scale = min(1., .89 / true_peak(film, voice, mask))
+        curve = level(film, voice, mask)
         with sf.SoundFile(str(wav), "w", samplerate=RATE, channels=2, subtype="PCM_24", format="WAV") as out:
             for start in range(0, length, BLOCK):
-                out.write(mixed(film, voice, mask, start, min(length, start + BLOCK)) * scale)
+                stop = min(length, start + BLOCK)
+                out.write(mixed(film, voice, mask, start, stop) * curve[start:stop, None])
         subprocess.run([str(config.tool("ffmpeg")), "-v", "error", "-nostdin", "-y", "-i", str(source), "-i", str(wav),
             "-map", f"0:{film.project['media']['video_stream']}", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k",
             "-metadata:s:a:0", "language=deu", "-movflags", "+faststart", str(dest)], check=True, timeout=3600)
     finally:
         wav.unlink(missing_ok=True)
-    write_json(film.folder / f"{name}.json", dict(scale=scale, timeline=timeline))
+    write_json(film.folder / f"{name}.json", dict(lowest_level_db=round(20 * math.log10(float(curve.min())), 2), lowered_seconds=round(float(np.mean(curve < .999)) * film.seconds, 1), timeline=timeline))
     return dest, "\n".join([f"Video: {dest}", f"German: {german} of {len(timeline)} lines", *kept])

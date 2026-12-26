@@ -385,6 +385,15 @@ class Speak(Base):
             timing.VERSION = old
         self.assertEqual(self.batches, 1)
 
+    def test_unclear_line_gets_more_takes(self):
+        self.plan()
+        self.wrong = ("Haltet das Schiff!",)
+        self.assertIn("Unclear lines spoken again: 1, now understood: none", self.record())
+        self.assertEqual(len([t for t in voice.load_takes(self.film).values() if t["spec"]["line"] == 3]), 5)
+        batches = self.batches
+        self.record()
+        self.assertEqual(self.batches, batches)     # not endlessly on every run
+
     def test_number_reaches_the_voice_as_words(self):
         self.plan("1 | In 1.948 Jahren.\n2 | Ja.\n3 | Ja.\n4 | Nein.")
         self.record(1)
@@ -453,12 +462,12 @@ class Export(Base):
         subprocess.run([FF, "-v", "error", "-y", "-i", video, "-map", "0:a", "-c:a", "pcm_s24le", TMP / "out.wav"], check=True)
         mix, rate = sf.read(TMP / "out.wav", always_2d=True)
         original, _ = sf.read(self.film.audio, always_2d=True)
-        n, scale = min(len(mix), len(original)), files.read_json(video.with_suffix(".json"))["scale"]
+        n = min(len(mix), len(original))
         outside, inside = slice(round(7.5 * rate), round(13 * rate)), slice(round(5.3 * rate), round(6 * rate))
         self.assertLess(abs(n - len(original)), 2048)
         rms = lambda x: float(np.sqrt(np.mean(x ** 2)))
-        self.assertLess(rms(mix[outside] / scale - original[outside]) / rms(original[outside]), .25)     # AAC loss only
-        self.assertGreater(rms(mix[inside] / scale - original[inside]), .02)
+        self.assertLess(rms(mix[outside] - original[outside]) / rms(original[outside]), .25)     # AAC loss only
+        self.assertGreater(rms(mix[inside] - original[inside]), .02)
         self.assertFalse(list(self.film.folder.glob("*.tmp*")))
 
     def test_report_lists_only_problems(self):
@@ -478,13 +487,33 @@ class Export(Base):
         old = export.BLOCK
         try:
             export.BLOCK = 10 ** 9
-            peak = export.true_peak(self.film, spoken, mask)
+            curve = export.level(self.film, spoken, mask)
             export.BLOCK = 100003
-            self.assertAlmostEqual(export.true_peak(self.film, spoken, mask), peak, 9)
+            self.assertLess(np.max(np.abs(export.level(self.film, spoken, mask) - curve)), 1e-6)
             parts = [export.mixed(self.film, spoken, mask, i, min(n, i + export.BLOCK)) for i in range(0, n, export.BLOCK)]
             self.assertTrue(np.array_equal(np.concatenate(parts), whole))
         finally:
             export.BLOCK = old
+
+    def test_one_loud_moment_does_not_lower_the_film(self):
+        n = sf.info(self.film.audio).frames
+        spoken, mask = np.zeros(n, "float32"), np.zeros(n, "float32")
+        spoken[500000:504000] = 1.4
+        curve = export.level(self.film, spoken, mask)
+        self.assertLess(np.max(np.abs(export.mixed(self.film, spoken, mask, 0, n) * curve[:, None])), 1.)
+        self.assertLess(curve[502000], .75)
+        far = np.ones(n, bool)
+        far[500000 - 3 * export.REACH:504000 + 3 * export.REACH] = False
+        self.assertTrue(np.all(curve[far] == 1))
+        self.assertLess(np.max(np.abs(np.diff(curve))), .001)       # no audible jump
+
+    def test_peaky_voice_is_as_loud_as_the_original(self):
+        rate = export.RATE
+        y = speech(1.5, 200, rate).astype("float64")
+        y[::9000] = .95
+        out = y * 1.5 * export.headroom(np.abs(y * 1.5), export.VOICE_CEILING, round(.005 * rate))
+        self.assertLessEqual(np.max(np.abs(out)), export.VOICE_CEILING + 1e-9)
+        self.assertGreater(20 * np.log10(export.loudness(out) / export.loudness(y * 1.5)), -1)
 
     def test_modified_take(self):
         self.plan()

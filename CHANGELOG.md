@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- The film keeps its original loudness. Before, a single loud moment made the whole film quieter, almost 5 dB in a complete short film.
+- Lines with short peaks are now as loud as the original voice.
+- Lines the checker could not understand get up to three more takes automatically.
+
 ## 1.1.0
 
 - Clips up to 15 minutes instead of 3.

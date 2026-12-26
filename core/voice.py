@@ -154,7 +154,7 @@ def fit_take(folder, limit, longest, lips, ffmpeg):
                 late=late, tempo=round(tempo, 3), clipped=int(np.sum(np.abs(y) >= .999)), pitch=timing.pitch(y, RATE))
 
 
-def _record(film, takes, seed, checker, synth, tick, progress):
+def _record(film, takes, seed, checker, synth, tick, progress, only=None):
     plan, rows = load_plan(film), film.analysis["segments"]
     missing = [str(s["id"]) for s in plan["lines"] if s["status"] == "open" and not s["german"]]
     if missing:
@@ -173,7 +173,7 @@ def _record(film, takes, seed, checker, synth, tick, progress):
     jobs, slots, refit, reused = [], {}, [], 0
     for i, s in enumerate(plan["lines"]):
         voice = voices.get(s["speaker"])
-        if s["status"] != "open" or voice is None:
+        if s["status"] != "open" or voice is None or only is not None and s["id"] not in only:
             continue
         limit, longest = timing.slot(film, rows, i)
         if limit < .2 * RATE:
@@ -261,4 +261,13 @@ def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, 
         save_plan(film, plan)
         changes += new
         report = _record(film, takes, seed, checker, synth, tick, progress)
+    # A line that was never understood gets up to three more takes. They cost little and often one of them is good.
+    plan, found = load_plan(film), load_takes(film)
+    unclear = {s["id"] for s in plan["lines"] if s["status"] == "open" and ranked(s, found) and ranked(s, found)[0].get("score") is None}
+    if unclear:
+        extra = _record(film, takes + 3, seed, checker, synth, tick, progress, unclear)
+        plan, found = load_plan(film), load_takes(film)
+        better = [str(s["id"]) for s in plan["lines"] if s["id"] in unclear and ranked(s, found)[0].get("score") is not None]
+        changes.append(f"Unclear lines spoken again: {len(unclear)}, now understood: {', '.join(better) or 'none'}")
+        changes += [row for row in extra[1:] if row.startswith("Line ") and "failed" in row.lower() and row not in report]
     return "\n".join([*report, *changes])

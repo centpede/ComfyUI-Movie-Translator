@@ -6,6 +6,7 @@ import time
 
 import numpy as np
 from scipy.ndimage import minimum_filter1d, uniform_filter1d
+from scipy.signal import butter, sosfilt
 import soundfile as sf
 
 from . import config, timing
@@ -16,15 +17,36 @@ from .review import why_original
 from .voice import current, load_takes, ranked
 
 
+_LOW = butter(2, 60, "highpass", fs=RATE, output="sos")
+_HIGH = butter(1, 1500, "highpass", fs=RATE, output="sos")
+
+
 def loudness(x):
-    w = RATE // 100
-    y = x[:len(x) // w * w].reshape(-1, w)
-    return float(np.sqrt(np.percentile(np.mean(y.astype("float64") ** 2, axis=1), 80) + 1e-12))
+    """Perceived level of the spoken parts in dB. Pauses must not count, or a line with pauses seems quieter than it is."""
+    x = sosfilt(_LOW, x)
+    x = x + .58 * sosfilt(_HIGH, x)         # close to the K weighting of broadcast loudness meters
+    w = min(len(x), RATE // 20)
+    power = np.mean(x[:len(x) // w * w].reshape(-1, w) ** 2, axis=1)
+    return 10 * math.log10(float(np.mean(power[power >= np.percentile(power, 95) / 10])) + 1e-10)
+
+
+def level_voice(y, spoken, background):
+    """As loud as the original voice, but never lost in the background. Single peaks are lowered by up to 6 dB."""
+    original = loudness(spoken)
+    target = max(original, min(loudness(background) + CLEAR, original + MAX_LIFT))
+    gain, most = 1., min(6., 2 * VOICE_CEILING / np.max(np.abs(y)))
+    for _ in range(3):                      # lowering peaks costs a little loudness, so measure again
+        out = y * gain
+        out = out * headroom(np.abs(out), VOICE_CEILING, round(.005 * RATE))
+        gain = min(most, gain * 10 ** ((target - loudness(out)) / 20))
+    out = y * gain
+    return out * headroom(np.abs(out), VOICE_CEILING, round(.005 * RATE)), gain
 
 
 BLOCK = 30 * RATE        # a long film is mixed in pieces, so memory use stays small
 CEILING = .999           # the sum may be as loud as the original file, but never clip
 VOICE_CEILING = .84
+CLEAR, MAX_LIFT = 4., 12.       # dB above the background, and how far a line may be raised for that
 REACH = round(.040 * RATE)      # the level is lowered this long before and after a peak, so it cannot be heard as a jump
 
 
@@ -86,11 +108,9 @@ def export(film, approved_only=False):
         if left < last or right > length:
             raise ValueError(f"Line {s['id']}: the take overlaps the previous line or the end of the film")
         last = right
-        spoken = sf.read(str(film.vocals), start=a, stop=b, dtype="float64", always_2d=True)[0].mean(axis=1)
-        # As loud as the original voice. Single peaks are lowered by up to 6 dB instead of making the whole line quieter.
-        gain = min(3., loudness(spoken) / loudness(y), 2 * VOICE_CEILING / np.max(np.abs(y)))
-        y = y * gain
-        voice[left:right] += y * headroom(np.abs(y), VOICE_CEILING, round(.005 * RATE))
+        sound, spoken = (sf.read(str(p), start=a, stop=b, dtype="float64", always_2d=True)[0].mean(axis=1) for p in (film.audio, film.vocals))
+        y, gain = level_voice(y, spoken, sound - spoken)
+        voice[left:right] += y
         mask[a:b] = 1
         lo, hi = max(0, a - fade), min(len(mask), b + fade)
         mask[lo:a] = np.maximum(mask[lo:a], np.linspace(0, 1, a - lo))

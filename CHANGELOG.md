@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2
+
+- Each German line is as loud as the original voice, also when the original speaks with pauses.
+- Lines that would be lost in music or noise are raised.
+
 ## 1.1.1
 
 - The film keeps its original loudness. Before, a single loud moment made the whole film quieter, almost 5 dB in a complete short film.

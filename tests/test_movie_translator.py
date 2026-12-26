@@ -507,13 +507,19 @@ class Export(Base):
         self.assertTrue(np.all(curve[far] == 1))
         self.assertLess(np.max(np.abs(np.diff(curve))), .001)       # no audible jump
 
-    def test_peaky_voice_is_as_loud_as_the_original(self):
-        rate = export.RATE
-        y = speech(1.5, 200, rate).astype("float64")
-        y[::9000] = .95
-        out = y * 1.5 * export.headroom(np.abs(y * 1.5), export.VOICE_CEILING, round(.005 * rate))
+    def test_voice_is_as_loud_as_the_original(self):
+        rate, quiet = export.RATE, 1e-4 * np.random.default_rng(3).standard_normal(3 * export.RATE)
+        spoken = quiet.copy()
+        spoken[rate:round(1.4 * rate)] += speech(.4, 200, rate)             # one short word, long pauses
+        take = .5 * speech(.5, 180, rate).astype("float64")
+        take[::9000] = .9                                                   # single peaks
+        out, _ = export.level_voice(take, spoken, quiet)
+        self.assertAlmostEqual(export.loudness(out), export.loudness(spoken), delta=.5)
         self.assertLessEqual(np.max(np.abs(out)), export.VOICE_CEILING + 1e-9)
-        self.assertGreater(20 * np.log10(export.loudness(out) / export.loudness(y * 1.5)), -1)
+        noise = quiet * 400                                                 # louder than the voice
+        out, _ = export.level_voice(take, .1 * spoken, noise)
+        self.assertGreater(export.loudness(out), export.loudness(.1 * spoken) + 6)
+        self.assertLessEqual(export.loudness(out), export.loudness(.1 * spoken) + export.MAX_LIFT + .5)
 
     def test_modified_take(self):
         self.plan()

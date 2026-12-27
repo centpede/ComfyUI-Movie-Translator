@@ -427,6 +427,18 @@ class Speak(Base):
         self.assertNotIn("Slowly", self.record(1))
         self.assertEqual(self.batches, batches)
 
+    def test_single_word_is_spoken_again_before_it_is_replaced(self):
+        word = "Unwahrscheinlicherweise!"
+        self.plan()
+        p = plan.load_plan(self.film)
+        p["translator"] = dict(url="", model="m", style="")
+        p["lines"][2].update(german=word, by_hand=False)
+        plan.save_plan(self.film, p)
+        self.drawled = (word,)
+        self.ask = lambda body: self.fail("must not be shortened")
+        self.assertIn("Single words spoken again: 1, now fitting: 3", self.record(1))
+        self.assertEqual(plan.load_plan(self.film)["lines"][2]["german"], word)
+
     def test_overlap_limits(self):
         row = lambda a, b, s: dict(start=a, end=b, speaker=s)
         rows = [row(0, 1, "A"), row(1.05, 1.5, "B"), row(1.55, 2, "B"), row(5, 6, "B")]

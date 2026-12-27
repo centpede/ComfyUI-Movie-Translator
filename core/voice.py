@@ -256,6 +256,15 @@ def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, 
         late = too_long(plan, load_takes(film))
         if not late:
             break
+        # There is hardly a shorter word with the same meaning, so speak a single word again before replacing it.
+        words = {s["id"] for s in plan["lines"] if s["id"] in late and len(s["german"].split()) == 1}
+        if words:
+            _record(film, takes + 3, seed, checker, synth, tick, progress, words, True)
+            late = too_long(plan, load_takes(film))
+            saved = [str(n) for n in sorted(words - set(late))]
+            changes.append(f"Single words spoken again: {len(words)}, now fitting: {', '.join(saved) or 'none'}")
+            if not late:
+                break
         lines = [s for s in plan["lines"] if s["id"] in late]
         before = {s["id"]: s["german"] for s in lines}
         try:

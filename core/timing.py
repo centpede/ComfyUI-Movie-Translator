@@ -8,9 +8,11 @@ from .files import RATE, read_mono, read_speech, write_mono
 from .film import SPEECH_RATE
 
 VERSION = 1
+TIGHT = 1                # version of the last resort for very short lines
 MARGIN = .025            # safety distance at both ends of a line
 MIN_TEMPO, EASY_TEMPO, MAX_TEMPO = .85, 1.25, 1.35
 OVERRUN = .8             # seconds a line may reach into a free pause
+BORROW, BORROW_SELF = .3, .1     # seconds a very short line may overlap another speaker, or the same one
 LEAD_IN, LEAD_OUT = .030, .050
 
 
@@ -65,6 +67,17 @@ def slot(film, rows, i):
     end = rows[i + 1]["start"] if i + 1 < len(rows) else film.seconds
     room = min(end - r["start"], r["end"] - r["start"] + OVERRUN) - 2 * MARGIN
     return limit, max(limit, int(room * RATE))
+
+
+def borrow(rows, i):
+    """Seconds that a line may start earlier and end later when nothing else helps. People in films do talk over each other."""
+    row = rows[i]
+    if i:
+        before = BORROW if rows[i - 1]["speaker"] != row["speaker"] else max(BORROW_SELF, min(BORROW, row["start"] - rows[i - 1]["end"]))
+    else:
+        before = BORROW
+    after = 0. if i + 1 == len(rows) else BORROW if rows[i + 1]["speaker"] != row["speaker"] else BORROW_SELF
+    return min(before, row["start"]), after
 
 
 def mouth(film, row):

@@ -5,7 +5,7 @@ from .core import analysis as _analysis
 from .core import config, export as _export, plan as _plan, review as _review, translation as _translation, voice as _voice
 from .core.film import TESTED_SECONDS, Film, import_film
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 PROJECT, ANALYSIS, PLAN = "MOVIE_TRANSLATOR_PROJECT", "MOVIE_TRANSLATOR_ANALYSIS", "MOVIE_TRANSLATOR_PLAN"
 
@@ -42,7 +42,8 @@ class MovieTranslatorImport(_Node):
             raise ValueError("The video is trimmed in ComfyUI. Export the shorter clip as a file first.")
         note = ""
         if film.seconds > TESTED_SECONDS:
-            note = f"\nNote: clips over {TESTED_SECONDS // 60} minutes have not been tested yet. Please report how it went."
+            note = (f"\nNote: clips over {TESTED_SECONDS // 60} minutes have not been tested yet. "
+                    "The speech recognition may need more than 12 GB of graphics memory and become very slow.")
             print("[Movie Translator]" + note.replace("\n", " "), flush=True)
         x, rate = sf.read(str(film.audio), dtype="float32", always_2d=True)
         return str(film.folder), {"waveform": torch.from_numpy(x.T.copy()).unsqueeze(0), "sample_rate": rate}, \

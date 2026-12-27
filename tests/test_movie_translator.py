@@ -144,7 +144,7 @@ class Import(Base):
             dict(index=0, codec_type="video", duration="10", start_time="0"), dict(index=1, codec_type="audio", duration="10", start_time="0", channels=2)])
         self.assertEqual(films.check_media(good)["samples"], 441000)
         for change, message in ((lambda p: p["format"].update(format_name="matroska"), "MP4"), (lambda p: p["streams"].append(p["streams"][1]), "1 and 2"),
-                                (lambda p: p["streams"][0].update(duration="3000"), "limit is 45 minutes"), (lambda p: p["streams"][1].update(channels=0), "channels"),
+                                (lambda p: p["streams"][0].update(duration="6000"), "limit is 90 minutes"), (lambda p: p["streams"][1].update(channels=0), "channels"),
                                 (lambda p: p["streams"][1].update(start_time="9"), "differ"), (lambda p: p["streams"][1].update(duration="4"), "differ")):
             bad = json.loads(json.dumps(good))
             change(bad)
@@ -393,6 +393,42 @@ class Speak(Base):
         batches = self.batches
         self.record()
         self.assertEqual(self.batches, batches)     # not endlessly on every run
+
+    def test_very_short_line_overlaps_its_neighbors(self):
+        a = self.film.analysis
+        a["segments"][1].update(start=21.2, end=21.6, start_sample=round(21.2 * 16000), end_sample=round(21.6 * 16000))     # "Doctor" between two others
+        rows = [a["segments"][i] for i in (0, 2, 1, 3)]
+        for n, r in enumerate(rows, 1):
+            r["id"] = n
+        for r, speaker in zip(rows, ("S01", "S02", "S01", "S02")):
+            r["speaker"] = speaker
+        rows[3].update(start=21.65, end=23.2, start_sample=round(21.65 * 16000), end_sample=round(23.2 * 16000))
+        a["segments"] = rows
+        files.write_json(self.film.folder / "analysis.json", a)
+        self.plan("1 | Etwas ist da.\n2 | Haltet das Schiff!\n3 | Lächerlicher Kram!\n4 | Sie kriegt uns nicht!")
+        report = self.record(1)
+        self.assertIn("Very short lines: 1, fitted with a slight overlap: 3", report)
+        video, text = export.export(self.film)
+        self.assertIn("German: 4 of 4", text)
+        t = {x["id"]: x for x in files.read_json(video.with_suffix(".json"))["timeline"]}
+        self.assertGreaterEqual(t[3]["start"], 21.2 - timing.BORROW)
+        self.assertLessEqual(t[3]["end"], 21.65 + timing.BORROW)
+        batches = self.batches
+        self.assertIn("only adjusted: 0", self.record(1))
+        self.assertEqual(self.batches, batches)
+
+    def test_overlap_limits(self):
+        row = lambda a, b, s: dict(start=a, end=b, speaker=s)
+        rows = [row(0, 1, "A"), row(1.05, 1.5, "B"), row(1.55, 2, "B"), row(5, 6, "B")]
+        self.assertEqual(timing.borrow(rows, 0), (0, timing.BORROW))
+        self.assertEqual(timing.borrow(rows, 1), (timing.BORROW, timing.BORROW_SELF))
+        self.assertEqual(timing.borrow(rows, 2), (timing.BORROW_SELF, timing.BORROW_SELF))
+        self.assertEqual(timing.borrow(rows, 3), (timing.BORROW, 0.))
+
+    def test_transcript_fits_the_model(self):
+        for seconds in (300, 2700, 5400):
+            self.assertGreater(analysis.token_limit(seconds), 5 * seconds)
+            self.assertLess(14 * seconds + analysis.token_limit(seconds), 131072)
 
     def test_number_reaches_the_voice_as_words(self):
         self.plan("1 | In 1.948 Jahren.\n2 | Ja.\n3 | Ja.\n4 | Nein.")

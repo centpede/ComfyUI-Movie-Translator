@@ -77,6 +77,11 @@ def usable_words(items, row):
     return words
 
 
+def token_limit(seconds):
+    """Room for the transcript. Sound and text share 131072 tokens, and sound takes about 14 per second."""
+    return min(5120 + 10 * seconds, 128000 - 14 * seconds)
+
+
 def transcribe(wav, frames, cli, model, device, log):
     with tempfile.TemporaryDirectory(prefix="moss-", dir=wav.parent) as tmp:
         tmp = Path(tmp)
@@ -85,7 +90,7 @@ def transcribe(wav, frames, cli, model, device, log):
                "--segments-out", str(tmp / "segments.json"), "--turns-out", str(tmp / "turns.json"), "--metrics"]
         if frames > 240 * SPEECH_RATE:
             # The default of 5120 tokens is not enough for long dialogue. Reaching the limit is an error, never a silent cut.
-            cmd += ["--request-option", f"max_tokens={5120 + 10 * frames // SPEECH_RATE}"]
+            cmd += ["--request-option", f"max_tokens={token_limit(frames // SPEECH_RATE)}"]
         with log.open("wb") as stream:
             subprocess.run(cmd, cwd=str(cli.parent), stdout=stream, stderr=subprocess.STDOUT, check=True,
                            timeout=900 + 4 * frames // SPEECH_RATE)

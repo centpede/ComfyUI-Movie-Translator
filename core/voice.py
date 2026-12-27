@@ -137,7 +137,7 @@ def run_confucius(jobs, film, tick, progress=lambda done, total: None):
 
 
 # ---------- Recording ----------
-def fit_take(folder, limit, longest, lips, ffmpeg):
+def fit_take(folder, limit, longest, lips, ffmpeg, extra=None):
     """Turn the raw model output into take.wav with the right start and length."""
     x = read_mono(folder / "raw.wav")
     lead, span = lips or (0., None)
@@ -146,15 +146,22 @@ def fit_take(folder, limit, longest, lips, ffmpeg):
     if y is None and cut:
         lead = 0.        # better a little early than no German line at all
         y, tempo = timing.fit(x, limit, longest, span, ffmpeg, folder)
+    if y is None and extra:
+        # Last resort for lines like "Ridiculous!" between two other voices: overlap them for a moment.
+        for early in (0., extra[0]):
+            lead, room = -early, longest + round((early + extra[1]) * RATE)
+            y, tempo = timing.fit(x, room, room, span, ffmpeg, folder)
+            if y is not None:
+                break
     if y is None:
-        return dict(status="too_long", timing=timing.VERSION, needed_tempo=round(tempo, 3))
+        return dict(status="too_long", timing=timing.VERSION, tight=timing.TIGHT if extra else 0, needed_tempo=round(tempo, 3))
     write_mono(folder / "take.wav", y)
     late = None if span is None else round(lead + len(y) / RATE - timing.LEAD_OUT - (lips[0] + timing.LEAD_IN + span), 3)
     return dict(status="ready", timing=timing.VERSION, sha256=sha(folder / "take.wav"), seconds=round(len(y) / RATE, 3), lead=round(lead, 4),
                 late=late, tempo=round(tempo, 3), clipped=int(np.sum(np.abs(y) >= .999)), pitch=timing.pitch(y, RATE))
 
 
-def _record(film, takes, seed, checker, synth, tick, progress, only=None):
+def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=False):
     plan, rows = load_plan(film), film.analysis["segments"]
     missing = [str(s["id"]) for s in plan["lines"] if s["status"] == "open" and not s["german"]]
     if missing:
@@ -186,9 +193,9 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None):
             folder = film.takes / tid
             old = read_json(folder / "take.json") if (folder / "take.json").exists() else None
             raw = (folder / "raw.wav").is_file()
-            slots[tid] = (spec, limit, longest, timing.mouth(film, rows[i]), voice["pitch"])
+            slots[tid] = (spec, limit, longest, timing.mouth(film, rows[i]), voice["pitch"], timing.borrow(rows, i) if tight else None)
             if old and raw and old["status"] in ("ready", "too_long"):
-                if old["timing"] == timing.VERSION and (old["status"] == "too_long" or (folder / "take.wav").is_file() and sha(folder / "take.wav") == old["sha256"]):
+                if old["timing"] == timing.VERSION and (old["status"] == "too_long" and not (tight and old.get("tight") != timing.TIGHT) or old["status"] == "ready" and (folder / "take.wav").is_file() and sha(folder / "take.wav") == old["sha256"]):
                     reused += 1
                 else:
                     refit.append(tid)
@@ -205,11 +212,11 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None):
     failed = []
     for tid in [*refit, *(job["id"] for job in jobs)]:
         tick()
-        spec, limit, longest, lips, height = slots[tid]
+        spec, limit, longest, lips, height, extra = slots[tid]
         try:
             if tid not in refit and not done.get(tid, {}).get("ok"):
                 raise ValueError(done.get(tid, {}).get("error", "no result from Confucius4"))
-            result = fit_take(film.takes / tid, limit, longest, lips, ffmpeg)
+            result = fit_take(film.takes / tid, limit, longest, lips, ffmpeg, extra)
         except (subprocess.SubprocessError, OSError, ValueError) as exc:
             result = dict(status="failed", error=f"{type(exc).__name__}: {exc}"[:600])
             failed.append(f"Line {spec['line']}: {result['error']}")
@@ -261,6 +268,15 @@ def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, 
         save_plan(film, plan)
         changes += new
         report = _record(film, takes, seed, checker, synth, tick, progress)
+    # Whatever is still too long may now overlap its neighbors a little.
+    plan, found = load_plan(film), load_takes(film)
+    stuck = {s["id"] for s in plan["lines"] if s["status"] == "open" and not ranked(s, found)
+             and any(current(s, t) and t["status"] == "too_long" and t.get("tight") != timing.TIGHT for t in found.values())}
+    if stuck:
+        _record(film, takes, seed, checker, synth, tick, progress, stuck, True)
+        found = load_takes(film)
+        saved = [str(s["id"]) for s in plan["lines"] if s["id"] in stuck and ranked(s, found)]
+        changes.append(f"Very short lines: {len(stuck)}, fitted with a slight overlap: {', '.join(saved) or 'none'}")
     # A line that was never understood gets up to three more takes. They cost little and often one of them is good.
     plan, found = load_plan(film), load_takes(film)
     unclear = {s["id"] for s in plan["lines"] if s["status"] == "open" and ranked(s, found) and ranked(s, found)[0].get("score") is None}

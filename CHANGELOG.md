@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Very short lines between two other voices no longer stay untranslated. They may overlap their neighbors by up to 0.3 seconds.
+- The review lists only lines that were misunderstood, not every name that is spelled differently.
+- Clips up to 90 minutes are accepted. Beyond 45 minutes a note says that this length is untested.
+
 ## 1.2.0
 
 - Clips up to 45 minutes, tested with 613 lines of dialogue.

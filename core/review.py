@@ -30,6 +30,7 @@ def review(film):
     x = read_speech(film.speech)
     film.review.mkdir(exist_ok=True)
     full, short = ["Each file plays the original first, then T1, T2 and so on.", ""], []
+    similar = 0
     for s, r in zip(plan["lines"], film.analysis["segments"]):
         table = numbered(film, s, takes)
         state = s["status"]
@@ -48,10 +49,13 @@ def review(film):
         best = next(iter(ranked(s, takes)), None)
         if best is None:
             short.append(f"{s['id']}: no German take, {why_original(s, takes)}")
+        elif best.get("check") == "similar":
+            similar += 1
         elif best.get("check") != "ok":
             number = next(n for n, t in table.items() if t["id"] == best["id"])
             short.append(f"{s['id']} T{number}: {best.get('check')} | expected: {s['german']} | heard: {best.get('heard', '')}")
     (film.review / "overview.txt").write_text("\n".join(full) + "\n", encoding="utf-8")
     total = len(plan["lines"])
     return "\n".join([f"{total - len(short)} of {total} lines look fine.",
-                      *(["", "Please listen to these only:", *short] if short else ["Nothing to check."]), "", f"Listening files: {film.review}"])
+                      *(["", "Please listen to these only:", *short] if short else ["Nothing to check."]),
+                      *(["", f"{similar} more sound almost like the text, often just a name. They are in overview.txt."] if similar else []), "", f"Listening files: {film.review}"])

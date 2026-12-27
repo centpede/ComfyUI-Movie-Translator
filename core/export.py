@@ -58,6 +58,7 @@ def level_voice(y, target):
 BLOCK = 30 * RATE        # a long film is mixed in pieces, so memory use stays small
 CEILING = .999           # the sum may be as loud as the original file, but never clip
 VOICE_CEILING = .84
+OVERLAP = round(.7 * RATE)      # very short lines may overlap their neighbors, more would be a mistake
 NEAR, EXPRESSION = 8., .4       # seconds that count as the same moment, and how much of a difference between lines remains
 QUIET = 6.               # dB below the usual level of the film, from there on whispering is raised by half
 CLEAR, MAX_LIFT = 4., 12.       # dB above the background, and how far a line may be raised for that
@@ -124,9 +125,9 @@ def export(film, approved_only=False):
         y = read_mono(path, RATE).astype("float64")
         left = a + round((timing.MARGIN + take["lead"]) * RATE)
         right = left + len(y)
-        if left < last or right > length:
+        if left < max(0, last - OVERLAP) or right > length:
             raise ValueError(f"Line {s['id']}: the take overlaps the previous line or the end of the film")
-        last = right
+        last = max(last, right)
         y, gain = level_voice(y, target)
         voice[left:right] += y
         mask[a:b] = 1

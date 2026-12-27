@@ -8,7 +8,7 @@ Give a film clip a German voice track, fully local. Every line is translated, sp
 
 ![Three lines of a dialogue in English and German. Each German line has the same speaker and the same position as the original, the music below is unchanged.](docs/images/overview.webp)
 
-**[Watch a complete dubbed short film](https://github.com/centpede/ComfyUI-Movie-Translator/releases/latest)** · download under *Assets*
+**[Watch a complete dubbed short film](https://github.com/centpede/ComfyUI-Movie-Translator/releases/tag/v1.1.3)** · download under *Assets*
 
 <sub>Tears of Steel, (CC) Blender Foundation | mango.blender.org, CC BY 3.0. Changed: English dialogue replaced by AI-generated German voices.</sub>
 

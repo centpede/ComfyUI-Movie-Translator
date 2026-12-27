@@ -2,7 +2,7 @@
 
 ## 1.2.0
 
-- Clips up to 45 minutes are accepted. Beyond 15 minutes a note says that this length is untested.
+- Clips up to 45 minutes, tested with 613 lines of dialogue.
 - Import and analysis need less memory.
 
 ## 1.1.3

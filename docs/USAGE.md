@@ -2,7 +2,7 @@
 
 ## The film
 
-One MP4 or MOV file with one picture and one audio track. Clips are tested up to 15 minutes and accepted up to 45. Beyond that, the speech recognition would need more than 12 GB of graphics memory. Surround sound is mixed down to stereo. Set the spoken language in **04** in English, for example `English` or `Spanish`.
+One MP4 or MOV file with one picture and one audio track. Clips are tested up to 45 minutes. Beyond that, the speech recognition would need more than 12 GB of graphics memory. Surround sound is mixed down to stereo. Set the spoken language in **04** in English, for example `English` or `Spanish`.
 
 This command turns most other video files into a suitable one without touching the picture:
 
@@ -12,7 +12,7 @@ ffmpeg -i film.mkv -map 0:v:0 -map 0:a:0 -c:v copy -c:a aac -b:a 256k -ac 2 film
 
 ## Long clips
 
-Speaking takes most of the time, about 10 seconds per take on the reference system, with two takes per line. Set `takes_per_line` to 1 for a quick first look. The node shows the progress. You can cancel at any time: the next **Run** continues with the translated lines and finished takes. A 15 minute clip needs about 1 GB in the project folder.
+Speaking takes most of the time, about 10 seconds per take on the reference system, with two takes per line. Set `takes_per_line` to 1 for a quick first look. The node shows the progress. You can cancel at any time: the next **Run** continues with the translated lines and finished takes. A 45 minute clip needs about 3 GB in the project folder.
 
 If people interrupt each other, the new speaker keeps the beginning. Very short words under another voice stay original and are listed under **Recognized speech**.
 

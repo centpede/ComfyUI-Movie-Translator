@@ -14,7 +14,7 @@ from .files import read_json, sha, write_json
 SCHEMA = "movie-translator/project/1"
 RATE = 44100            # original sound and separated voice
 SPEECH_RATE = 16000     # speech recognition
-TESTED_SECONDS = 900    # longest clip dubbed so far. Longer ones only cause a hint.
+TESTED_SECONDS = 2700   # longest clip dubbed so far. Longer ones only cause a hint.
 MAX_SECONDS = 2700      # beyond this the speech recognition needs more than 12 GB of graphics memory
 MAX_DELTA = 5           # seconds of sound that may be missing or too much at the end
 

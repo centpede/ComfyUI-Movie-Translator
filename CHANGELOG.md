@@ -3,6 +3,7 @@
 ## 1.3.0
 
 - Very short lines between two other voices no longer stay untranslated. They may overlap their neighbors by up to 0.3 seconds.
+- A word that the voice model drawls is spoken again until it fits, up to three more times.
 - The review lists only lines that were misunderstood, not every name that is spelled differently.
 - Clips up to 90 minutes are accepted. Beyond 45 minutes a note says that this length is untested.
 

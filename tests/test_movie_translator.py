@@ -76,7 +76,7 @@ class Base(unittest.TestCase):
     def setUp(self):
         shutil.rmtree(TMP / "output", ignore_errors=True)
         self.recognized = self.batches = 0
-        self.wrong, self.broken, self.ask = (), False, None
+        self.wrong, self.drawled, self.broken, self.ask = (), (), False, None
         self.film = self.analyzed()
 
     def transcriber(self, wav, frames, cli, model, device, log):
@@ -104,7 +104,8 @@ class Base(unittest.TestCase):
             if self.broken and "Schiff" in job["text"]:
                 out[job["id"]] = dict(ok=False, error="broken")
                 continue
-            sf.write(job["out"], speech(.05 * len(job["text"]), 215, 22050), 22050, subtype="PCM_16")
+            slow = 5 if job["text"] in self.drawled and job["seed"] == 42 else 1
+            sf.write(job["out"], speech(.05 * len(job["text"]) * slow, 215, 22050), 22050, subtype="PCM_16")
             out[job["id"]] = dict(ok=True)
         return out
 
@@ -415,6 +416,15 @@ class Speak(Base):
         self.assertLessEqual(t[3]["end"], 21.65 + timing.BORROW)
         batches = self.batches
         self.assertIn("only adjusted: 0", self.record(1))
+        self.assertEqual(self.batches, batches)
+
+    def test_drawled_word_is_spoken_again(self):
+        self.plan()
+        self.drawled = ("Haltet das Schiff!",)
+        self.assertIn("Slowly spoken lines tried again: 1, now fitting: 3", self.record(1))
+        self.assertIn("4 of 4", export.export(self.film)[1])
+        batches = self.batches
+        self.assertNotIn("Slowly", self.record(1))
         self.assertEqual(self.batches, batches)
 
     def test_overlap_limits(self):

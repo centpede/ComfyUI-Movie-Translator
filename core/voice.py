@@ -277,6 +277,14 @@ def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, 
         found = load_takes(film)
         saved = [str(s["id"]) for s in plan["lines"] if s["id"] in stuck and ranked(s, found)]
         changes.append(f"Very short lines: {len(stuck)}, fitted with a slight overlap: {', '.join(saved) or 'none'}")
+    # The model drawls single words now and then. Other takes of the same word are often much shorter.
+    slow = {s["id"] for s in plan["lines"] if s["status"] == "open" and not ranked(s, found)
+            and any(current(s, t) and t["status"] == "too_long" for t in found.values())}
+    if slow:
+        _record(film, takes + 3, seed, checker, synth, tick, progress, slow, True)
+        found = load_takes(film)
+        saved = [str(s["id"]) for s in plan["lines"] if s["id"] in slow and ranked(s, found)]
+        changes.append(f"Slowly spoken lines tried again: {len(slow)}, now fitting: {', '.join(saved) or 'none'}")
     # A line that was never understood gets up to three more takes. They cost little and often one of them is good.
     plan, found = load_plan(film), load_takes(film)
     unclear = {s["id"] for s in plan["lines"] if s["status"] == "open" and ranked(s, found) and ranked(s, found)[0].get("score") is None}

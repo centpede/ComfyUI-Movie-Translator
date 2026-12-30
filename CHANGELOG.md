@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.5.3
+
+- Shouts keep more of their loudness. A line that is clearly louder than the scene and also higher than the usual voice of its speaker gets up to 3 dB more.
+- An own recording can replace a line: `own/0h40m38s.wav` in the folder of the film, named after the time of the line.
+
+## 1.5.2
+
+- New page for voices and texts: a list of all people, and only one person at a time. Ticks count at once, there is nothing to confirm anymore. Changing one person never affects the choice of another.
+- Two optional stops: **05** before the translation for voices, speakers and the recognized text, **07** after it for the German text, speakers and voices. Workflows from 1.5.0 and 1.5.1 keep working and have the second stop.
+- Texts can be changed on the page. A corrected original text is translated again, German texts written by hand are never overwritten. The page shows how long a German text may be.
+- *Reset to default* for a single person, and *Undo* for several steps.
+- Every person can have a name or role, also without a chosen voice.
+- The button works right after starting ComfyUI. It opens the film chosen in the workflow, not simply the one of the latest run.
+
+## 1.5.1
+
+- After choosing another voice sample, all lines of this person use it. Before, a take with the old voice could win if it had the better score, so one person spoke with two voices.
+- Merging two numbers or moving lines no longer changes the automatic sample of the person who receives them. Before, a single long scream could become the sample for all lines.
+
+## 1.5.0
+
+- New step **Confirm the voices**: pictures and voice samples of every person. Listen, choose, confirm. Optional, and it stops only once per film.
+- Lines can be given to another person there, and two numbers of the same person can be merged.
+- Confirmed samples are kept as times in the film, so a new recognition does not change a voice.
+- Without a choice every voice stays exactly as in 1.4.0, and finished takes are reused.
+
+## 1.4.0
+
+- Word times and take checking run directly on `transformers` 5.27 or newer. The package `qwen-asr`, which required version 4.57.6, is no longer needed.
+- The two Qwen models are needed in the versions ending in `-hf`.
+- Films longer than 25 minutes are recognized in overlapping sections of up to 20 minutes. In one piece, the time stamps of a 75 minute film slipped by half a minute near the end, and the recognition took more than three hours.
+- The same person keeps one number in all sections. Voices are compared with the speaker model that Confucius4-TTS already contains. Two people under one number are separated if their voices differ clearly.
+- A section with slipped time stamps is recognized again in two halves. What still does not fit is named in the report.
+- The German voices are more even: no more jumps between two speakers of a scene, or because of a single loud or barely audible original line.
+- The word "Gag" is pronounced as in German.
+
 ## 1.3.0
 
 - Very short lines between two other voices no longer stay untranslated. They may overlap their neighbors by up to 0.3 seconds.

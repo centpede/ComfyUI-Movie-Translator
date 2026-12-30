@@ -14,6 +14,7 @@ MIN_TEMPO, EASY_TEMPO, MAX_TEMPO = .85, 1.25, 1.35
 OVERRUN = .8             # seconds a line may reach into a free pause
 BORROW, BORROW_SELF = .3, .1     # seconds a very short line may overlap another speaker, or the same one
 LEAD_IN, LEAD_OUT = .030, .050
+SPOKEN = .369, .0548     # seconds per text and per character, measured with 1573 takes of a whole film
 
 
 def frame_db(x, rate, ms=5):
@@ -67,6 +68,17 @@ def slot(film, rows, i):
     end = rows[i + 1]["start"] if i + 1 < len(rows) else film.seconds
     room = min(end - r["start"], r["end"] - r["start"] + OVERRUN) - 2 * MARGIN
     return limit, max(limit, int(room * RATE))
+
+
+def text_limits(film, rows, i):
+    """Characters a German text needs and may have: (at least, comfortable, at most). An estimate, only speaking shows it.
+
+    At least: at the slowest tempo it fills half of the line. At most: it fits at the fastest one, with a slight overlap."""
+    letters = lambda seconds: int((seconds - SPOKEN[0]) / SPOKEN[1])
+    room = slot(film, rows, i)[1] / RATE
+    least = letters(.5 * MIN_TEMPO * (rows[i]["end"] - rows[i]["start"])) + 1
+    most = min(400, max(10, letters((room + sum(borrow(rows, i))) * MAX_TEMPO)))
+    return min(max(1, least), most), min(most, max(1, letters(room * MAX_TEMPO))), most
 
 
 def borrow(rows, i):

@@ -2,13 +2,14 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import time
 import uuid
 
 import numpy as np
 
-from . import config, timing
+from . import casting, config, timing
 from .checker import Checker, judge
 from .files import RATE, digest, read_json, read_mono, read_speech, sha, write_json, write_mono
 from .film import SPEECH_RATE
@@ -17,17 +18,32 @@ from .plan import load_plan, save_plan
 from .translation import shorten
 
 MODEL = "Confucius4-0267ef80"
+OWN = "own recording"
 MIN_REFERENCE = .4       # seconds of original voice, below that there is nothing to clone
 
 
 # ---------- Takes ----------
+def own_recordings(film):
+    """{second of the film: file} from own/0h40m38s.wav. Named by time, because numbers of lines change with a new recognition."""
+    found = {}
+    for path in sorted((film.folder / "own").glob("*.wav")):
+        m = re.fullmatch(r"(\d+)h(\d+)m(\d+)s", path.stem, re.I)
+        if m:
+            found[int(m[1]) * 3600 + int(m[2]) * 60 + int(m[3])] = path
+    return found
+
+
 def load_takes(film):
-    takes = {}
+    """All takes. Those from a voice sample or an own recording that is no longer in use are marked with old_voice."""
+    takes, used = {}, film.takes / "voices.json"
+    used = read_json(used) if used.is_file() else {}
+    own = {sha(path) for path in own_recordings(film).values()}
     for path in sorted(film.takes.glob("*/take.json")):
         t = read_json(path)
         if t["id"] != path.parent.name or t["id"] != digest(t["spec"])[:10]:
             raise ValueError(f"Take was modified: {path}")
-        takes[t["id"]] = t
+        takes[t["id"]] = dict(t, old_voice=used.get(t["spec"]["speaker"], t["spec"]["voice"]) != t["spec"]["voice"]
+                             or t["spec"]["model"] == OWN and t["spec"]["own"] not in own)
     return takes
 
 
@@ -37,10 +53,15 @@ def current(line, take):
     return s["line"] == line["id"] and s["speaker"] == line["speaker"] and s["text"] == line["german"] and s["say"] == spoken(line["german"])
 
 
+def fresh(line, take):
+    """Current, and spoken with the present voice of the speaker. Otherwise one person would speak with two voices."""
+    return current(line, take) and not take.get("old_voice")
+
+
 def ranked(line, takes):
-    """Best take first. Takes without a score come last."""
-    ready = [t for t in takes.values() if current(line, t) and t["status"] == "ready"]
-    return sorted(ready, key=lambda t: (t.get("score") is None, t.get("score") or 0, t["id"]))
+    """Best take first. An own recording always wins, takes without a score come last."""
+    ready = [t for t in takes.values() if fresh(line, t) and t["status"] == "ready"]
+    return sorted(ready, key=lambda t: (t["spec"]["model"] != OWN, t.get("score") is None, t.get("score") or 0, t["id"]))
 
 
 def numbered(film, line, takes):
@@ -65,27 +86,17 @@ def score(take):
 
 
 # ---------- Voices ----------
-def reference(film, rows, lines, speaker):
-    """The longest clean lines of a speaker, about 6 to 10 seconds."""
+def reference(film, rows, lines, speaker, choices=None):
+    """The confirmed samples of a speaker, or else the longest clean lines, about 6 to 10 seconds."""
     x, sr = read_speech(film.speech), SPEECH_RATE
-    mine = {s["id"] for s in lines if s["speaker"] == speaker}
-    pool = []
-    for r in rows:
-        y = x[r["start_sample"]:r["end_sample"]]
-        if r["id"] in mine and np.max(np.abs(y)) < .999 and 20 * np.log10(np.sqrt(np.mean(y ** 2)) + 1e-9) > -40:
-            pool.append((len(y), r["id"], y))
-    chosen, total = [], 0
-    for item in sorted(pool, key=lambda p: (-p[0], p[1])):
-        if total and total + item[0] > 10 * sr:
-            continue
-        chosen.append(item)
-        total += item[0]
-        if total >= 6 * sr:
-            break
+    mine, choice = {s["id"] for s in lines if s["speaker"] == speaker}, (choices or {}).get(speaker)
+    spans = choice["spans"] if choice else [[r["start_sample"], r["end_sample"]] for r in casting.automatic(casting.own(film, rows, lines, speaker))]
+    pieces = [x[a:b] for a, b in spans if len(x[a:b])]
+    total = sum(map(len, pieces))
     if total < MIN_REFERENCE * sr:
         return None
     parts = []
-    for _, _, y in sorted(chosen, key=lambda p: p[1]):
+    for y in pieces:
         y, n = y.copy(), min(80, len(y) // 2)
         y[:n] *= np.linspace(0, 1, n)
         y[-n:] *= np.linspace(1, 0, n)
@@ -94,7 +105,7 @@ def reference(film, rows, lines, speaker):
     film.voices.mkdir(exist_ok=True)
     path = film.voices / f"{digest([speaker, sorted(mine), digest(clip.tolist())])[:10]}.wav"
     write_mono(path, clip, sr)
-    return dict(path=path, sha256=sha(path), seconds=total / sr, pitch=timing.pitch(clip, sr))
+    return dict(path=path, sha256=sha(path), seconds=total / sr, pitch=timing.pitch(clip, sr), confirmed=bool(choice))
 
 
 def confucius_python(folder):
@@ -103,20 +114,24 @@ def confucius_python(folder):
     return next((p for p in found if p.is_file() and (folder / "confuciustts").is_dir()), None)
 
 
+def confucius_env(base):
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONNOUSERSITE="1")
+    env.pop("PYTHONPATH", None)
+    if (base / "hf").is_dir():
+        env.update(HF_HOME=str(base / "hf"), HF_HUB_OFFLINE="1")
+    return env
+
+
 def run_confucius(jobs, film, tick, progress=lambda done, total: None):
     """One process for all lines, so the model loads only once. Returns {id: {ok, ...}}"""
     base, device = Path(config.settings()["confucius_dir"]), config.settings()["device"]
     python = confucius_python(base)
     batch = film.takes / f"batch-{uuid.uuid4().hex[:8]}.json"
     write_json(batch, jobs)
-    env = dict(os.environ, PYTHONUTF8="1", PYTHONNOUSERSITE="1")
-    env.pop("PYTHONPATH", None)
-    if (base / "hf").is_dir():
-        env.update(HF_HOME=str(base / "hf"), HF_HUB_OFFLINE="1")
     log, limit = batch.with_suffix(".log"), time.monotonic() + 900 + 180 * len(jobs)
     with log.open("wb") as stream:
         p = subprocess.Popen([str(python), str(config.PACKAGE / "scripts/confucius_worker.py"), str(base), str(batch), "--device", device],
-                             cwd=str(base), env=env, stdout=stream, stderr=subprocess.STDOUT)
+                             cwd=str(base), env=confucius_env(base), stdout=stream, stderr=subprocess.STDOUT)
         try:
             while p.poll() is None:
                 tick()
@@ -170,14 +185,19 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
     if synth is run_confucius and not confucius_python(config.settings()["confucius_dir"]):
         raise FileNotFoundError(f"Confucius4-TTS is not installed in {config.settings()['confucius_dir']}. Run scripts/Install-Confucius4.ps1")
     film.takes.mkdir(exist_ok=True)
-    notes, voices = [], {}
+    notes, voices, choices = [], {}, casting.confirmed(film, rows, plan["lines"])
     for name in sorted({s["speaker"] for s in plan["lines"] if s["status"] == "open"}):
-        voices[name] = reference(film, rows, plan["lines"], name)
+        voices[name] = reference(film, rows, plan["lines"], name, choices)
         if voices[name] is None:
             notes.append(f"Speaker {name}: too little clean speech to clone, the original sound stays")
         else:
-            notes.append(f"Speaker {name}: voice from {voices[name]['seconds']:.1f} s of original sound")
-    jobs, slots, refit, reused = [], {}, [], 0
+            notes.append(f"Speaker {name}: voice from {voices[name]['seconds']:.1f} s of original sound{', confirmed by you' if voices[name].get('confirmed') else ''}")
+    used = film.takes / "voices.json"
+    write_json(used, dict(read_json(used) if used.is_file() else {}, **{name: v["sha256"] for name, v in voices.items() if v}))
+    jobs, slots, refit, reused, own = [], {}, [], 0, own_recordings(film)
+    for second in own:
+        if sum(int(r["start"]) == second for r in rows) != 1:
+            notes.append(f"Own recording {own[second].name}: no single line starts in this second, so it is not used")
     for i, s in enumerate(plan["lines"]):
         voice = voices.get(s["speaker"])
         if s["status"] != "open" or voice is None or only is not None and s["id"] not in only:
@@ -186,9 +206,11 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
         if limit < .2 * RATE:
             notes.append(f"Line {s['id']}: the time span is too short")
             continue
-        for k in range(takes):
-            spec = dict(line=s["id"], speaker=s["speaker"], text=s["german"], say=spoken(s["german"]), seed=seed + 1000 * s["round"] + k,
-                        limit=limit, voice=voice["sha256"], model=MODEL)
+        base = dict(line=s["id"], speaker=s["speaker"], text=s["german"], say=spoken(s["german"]), limit=limit, voice=voice["sha256"])
+        specs, mine = [dict(base, seed=seed + 1000 * s["round"] + k, model=MODEL) for k in range(takes)], own.get(int(rows[i]["start"]))
+        if mine and sum(int(r["start"]) == int(rows[i]["start"]) for r in rows) == 1:
+            specs.append(dict(base, seed=0, model=OWN, own=sha(mine)))
+        for spec in specs:
             tid = digest(spec)[:10]
             folder = film.takes / tid
             old = read_json(folder / "take.json") if (folder / "take.json").exists() else None
@@ -199,6 +221,11 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
                     reused += 1
                 else:
                     refit.append(tid)
+                continue
+            if spec["model"] == OWN:
+                folder.mkdir(exist_ok=True)
+                write_mono(folder / "raw.wav", read_mono(mine))
+                refit.append(tid)
                 continue
             if raw and old is None:
                 refit.append(tid)       # spoken in a run that was stopped before the take was finished
@@ -220,6 +247,8 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
         except (subprocess.SubprocessError, OSError, ValueError) as exc:
             result = dict(status="failed", error=f"{type(exc).__name__}: {exc}"[:600])
             failed.append(f"Line {spec['line']}: {result['error']}")
+        if spec["model"] == OWN:
+            notes.append(f"Line {spec['line']}: " + ("own recording used" if result["status"] == "ready" else "the own recording does not fit into the time span"))
         write_json(film.takes / tid / "take.json", dict(result, id=tid, spec=spec, speaker_pitch=height))
     if failed and len(failed) == len(jobs) + len(refit):
         raise RuntimeError(f"All {len(failed)} takes failed. First reason: {failed[0]}")
@@ -233,6 +262,7 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
                 heard, tails = listen(film.takes / t["id"] / "take.wav", t["spec"]["text"])
                 t.update(heard=heard, check=judge(t["spec"]["text"], heard, tails, t["seconds"]))
                 t["score"] = score(t)
+                t.pop("old_voice", None)
                 write_json(film.takes / t["id"] / "take.json", t)
     return [f"New: {len(jobs)}, only adjusted: {len(refit)}, unchanged: {reused}, failed: {len(failed)}", *notes, *failed]
 
@@ -241,7 +271,7 @@ def too_long(plan, takes):
     """Automatic texts that fit in no take: {line: smallest tempo that would be needed}"""
     out = {}
     for s in plan["lines"]:
-        mine = [t for t in takes.values() if current(s, t)]
+        mine = [t for t in takes.values() if fresh(s, t)]
         if s["status"] == "open" and not s["by_hand"] and mine and all(t["status"] == "too_long" for t in mine):
             out[s["id"]] = min(t["needed_tempo"] for t in mine)
     return out
@@ -280,7 +310,7 @@ def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, 
     # Whatever is still too long may now overlap its neighbors a little.
     plan, found = load_plan(film), load_takes(film)
     stuck = {s["id"] for s in plan["lines"] if s["status"] == "open" and not ranked(s, found)
-             and any(current(s, t) and t["status"] == "too_long" and t.get("tight") != timing.TIGHT for t in found.values())}
+             and any(fresh(s, t) and t["status"] == "too_long" and t.get("tight") != timing.TIGHT for t in found.values())}
     if stuck:
         _record(film, takes, seed, checker, synth, tick, progress, stuck, True)
         found = load_takes(film)
@@ -288,7 +318,7 @@ def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, 
         changes.append(f"Very short lines: {len(stuck)}, fitted with a slight overlap: {', '.join(saved) or 'none'}")
     # The model drawls single words now and then. Other takes of the same word are often much shorter.
     slow = {s["id"] for s in plan["lines"] if s["status"] == "open" and not ranked(s, found)
-            and any(current(s, t) and t["status"] == "too_long" for t in found.values())}
+            and any(fresh(s, t) and t["status"] == "too_long" for t in found.values())}
     if slow:
         _record(film, takes + 3, seed, checker, synth, tick, progress, slow, True)
         found = load_takes(film)
@@ -296,7 +326,8 @@ def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, 
         changes.append(f"Slowly spoken lines tried again: {len(slow)}, now fitting: {', '.join(saved) or 'none'}")
     # A line that was never understood gets up to three more takes. They cost little and often one of them is good.
     plan, found = load_plan(film), load_takes(film)
-    unclear = {s["id"] for s in plan["lines"] if s["status"] == "open" and ranked(s, found) and ranked(s, found)[0].get("score") is None}
+    unclear = {s["id"] for s in plan["lines"] if s["status"] == "open" and ranked(s, found) and ranked(s, found)[0].get("score") is None
+               and ranked(s, found)[0]["spec"]["model"] != OWN}
     if unclear:
         extra = _record(film, takes + 3, seed, checker, synth, tick, progress, unclear)
         plan, found = load_plan(film), load_takes(film)

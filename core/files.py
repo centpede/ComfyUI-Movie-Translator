@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import unicodedata
 import uuid
 
 import numpy as np
@@ -12,6 +13,11 @@ from scipy.signal import resample_poly
 import soundfile as sf
 
 RATE = 48000            # working rate of all German takes
+
+
+def letters(text):
+    """Text without case, spaces and punctuation, to compare what was said."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
 
 
 def digest(obj):

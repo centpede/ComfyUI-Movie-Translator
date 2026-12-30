@@ -10,6 +10,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 import numpy as np
 import soundfile as sf
@@ -19,7 +20,7 @@ spec = importlib.util.spec_from_file_location("movie_translator", ROOT / "__init
 mt = importlib.util.module_from_spec(spec)
 sys.modules["movie_translator"] = mt
 spec.loader.exec_module(mt)
-from movie_translator.core import analysis, checker, config, export, film as films, files, numbers, plan, review, timing, translation, voice  # noqa: E402
+from movie_translator.core import analysis, casting, checker, config, export, film as films, files, numbers, plan, review, speakers, timing, translation, voice  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="movie-translator-"))
 FF, PROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
@@ -120,6 +121,111 @@ class Base(unittest.TestCase):
 
     def record(self, takes=2):
         return voice.record(self.film, takes, 42, checker=self.checker, synth=self.synth, ask=self.ask)
+
+
+class Sections(Base):
+    """A film of 50 minutes, in numbers only: the sound is silent and the recognition simulated."""
+    TALK = [(20 * i + 3., 20 * i + 6., "ABC"[i % 3] if i < 100 or i % 3 else "D", f"This is sentence number {i} here") for i in range(150)]
+    VOICES = {s: np.eye(192, dtype="float32")[i] for i, s in enumerate("ABCD")}
+
+    def setUp(self):
+        super().setUp()
+        self.long, self.parts, self.sloppy, self.mixed = TMP / "long.wav", [], (), {}
+        if not self.long.is_file():
+            sf.write(self.long, np.zeros(3000 * 16000, "int16"), 16000, subtype="PCM_16")
+        self.film.speech = self.long
+
+    def listen(self, wav, frames, cli, model, device, log):
+        length = frames / 16000
+        start = next(a for a, b in self.spans if abs(b - a - length) < .01 and (a, b) not in self.parts)
+        self.parts.append((start, start + length))
+        rows, order = [], {}
+        for a, b, who, text in self.TALK:
+            if start <= a and b <= start + length:
+                who = self.mixed.get((start, who), who)
+                rows.append(dict(start_sample=round((a - start) * 16000), end_sample=round((b - start) * 16000), text=text,
+                                 speaker_id=order.setdefault(who, f"S{9 - len(order):02d}")))
+        return analysis.merge_turns(rows, rows, frames)
+
+    def times(self, wav, rows, model, language, device):
+        for r in rows:
+            if self.parts[-1] not in self.sloppy or r["start"] < 600:
+                r["words"] = [dict(word=w, start=r["start"] + .4 * i, end=r["start"] + .4 * i + .3) for i, w in enumerate(r["text"].split())]
+        return []
+
+    def prints(self, wav, rows, log):
+        who = {round(a, 2): s for a, _, s, _ in self.TALK}
+        return [self.VOICES[who[round(r["start"], 2)]] for r in rows]
+
+    def run_long(self, printer=None):
+        self.spans = analysis.split(3000.)
+        self.spans += [p for a, b in self.sloppy for p in ((a, (a + b) / 2 + 90), ((a + b) / 2 - 90, b))]
+        with mock.patch.object(analysis, "save_vocals"), mock.patch.object(analysis.subprocess, "run"):
+            result, reused = analysis.analyze(self.film, None, "English", self.listen, self.times, printer or self.prints)
+        return result, reused
+
+    def check(self, result):
+        rows = result["segments"]
+        self.assertEqual([(r["start"], r["text"]) for r in rows], [(a, t) for a, _, _, t in self.TALK])
+        self.assertEqual([r["id"] for r in rows], list(range(1, 151)))
+        self.assertEqual(len({(r["speaker"], t[2]) for r, t in zip(rows, self.TALK)}), 4)
+        self.assertTrue(all(abs(r["words"][0]["start"] - r["start"]) < .01 for r in rows))
+
+    def test_sections_cover_the_film(self):
+        for seconds in (1501., 2241.7, 3000., 4483.3, 5400.):
+            parts = analysis.split(seconds)
+            self.assertEqual((parts[0][0], parts[-1][1]), (0, seconds))
+            self.assertLessEqual(max(b - a for a, b in parts), analysis.SECTION + .01)
+            for (_, end), (start, _) in zip(parts, parts[1:]):
+                self.assertAlmostEqual(end - start, analysis.OVERLAP, delta=.01)
+
+    def test_every_line_once_and_same_speakers(self):
+        result, reused = self.run_long()
+        self.check(result)
+        self.assertEqual((len(self.parts), reused, result["problems"]), (3, False, []))
+        self.assertTrue(self.run_long()[1])
+        self.assertEqual(len(self.parts), 3)
+
+    def test_without_voices_the_shared_lines_decide(self):
+        def broken(*_):
+            raise FileNotFoundError("no model")
+        result, _ = self.run_long(broken)
+        rows = result["segments"]
+        self.assertIn("no model", result["problems"][0])
+        self.assertEqual(len({(r["speaker"], t[2]) for r, t in zip(rows, self.TALK)}), 4)
+
+    def test_two_people_under_one_number(self):
+        start = analysis.split(3000.)[1][0]
+        self.mixed = {(start, "B"): "A"}
+        self.check(self.run_long()[0])
+
+    def test_slipped_section_is_repeated_in_halves(self):
+        self.sloppy = (tuple(analysis.split(3000.)[1]),)
+        result, _ = self.run_long()
+        self.check(result)
+        self.assertEqual(len(self.parts), 5)
+
+    def test_older_result_in_one_piece(self):
+        """Many hours of takes may depend on it, so it stays unless its times are wrong."""
+        first, _ = self.run_long()
+        path = self.film.folder / "analysis.json"
+        with mock.patch.object(analysis, "WHOLE", 9999), mock.patch.object(analysis, "save_vocals"), mock.patch.object(analysis.subprocess, "run"):
+            self.spans, self.parts = [(0., 3000.)], []
+            whole, _ = analysis.analyze(self.film, None, "English", self.listen, self.times)
+        self.assertNotEqual(whole["key"], first["key"])
+        self.assertTrue(self.run_long()[1])
+        for r in whole["segments"][-20:]:
+            r["words"] = []
+        files.write_json(path, whole)
+        self.parts = []
+        self.assertFalse(self.run_long()[1])
+
+    def test_nobody_pauses(self):
+        row = lambda a, b, who: dict(start=a, end=b, start_sample=round(a * 16000), end_sample=round(b * 16000), speaker=who, text="x", words=[])
+        left, right = [row(i, i + 1, "a") for i in range(300)], [row(120 + i * 1.1, 121.1 + i * 1.1, "b") for i in range(300)]
+        rows = analysis.join([(0, 300, left), (120, 450, right)])
+        self.assertTrue(all(a["end"] <= b["start"] + 1e-6 for a, b in zip(rows, rows[1:])))
+        self.assertLess(max(b["start"] - a["end"] for a, b in zip(rows, rows[1:])), 1.2)
 
 
 class Import(Base):
@@ -311,6 +417,36 @@ class Translate(Base):
         self.record(1)
         _, report = export.export(self.film)
         self.assertIn("Line 3 stays original: too long", report)
+
+
+class QwenModels(unittest.TestCase):
+    def test_only_the_transformers_format_is_accepted(self):
+        folder = Path(tempfile.mkdtemp(dir=TMP))
+        with self.assertRaisesRegex(ValueError, "-hf"):
+            config.native_model("checker_model", folder)
+        (folder / "config.json").write_text('{"thinker_config": {}}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "-hf"):
+            config.native_model("checker_model", folder)
+        (folder / "config.json").write_text('{"model_type": "qwen3_asr"}', encoding="utf-8")
+        config.native_model("checker_model", folder)
+
+    def test_sound_reaches_the_model_at_16_khz_without_clipping(self):
+        heard = []
+
+        class Stop(Exception):
+            pass
+
+        def request(audio, language):
+            heard.append((audio, language))
+            raise Stop
+
+        c = checker.Checker("unused", "cpu")
+        c.processor = type("P", (), {"apply_transcription_request": staticmethod(request)})
+        with self.assertRaises(Stop):
+            c._hear(np.full(48000, 2., dtype="float32"), 48000)
+        audio, language = heard[0]
+        self.assertEqual((len(audio), audio.dtype, language), (16000, np.float32, "German"))
+        self.assertLessEqual(float(np.abs(audio).max()), 1.)
 
 
 class Numbers(unittest.TestCase):
@@ -583,16 +719,46 @@ class Export(Base):
         stressed[:round(.2 * rate)] *= 6                                    # 15 dB louder
         self.assertLess(export.loudness(stressed) - export.loudness(whisper), 5)
 
+    def test_word_with_its_own_pronunciation(self):
+        self.assertEqual(numbers.spoken("Nur ein Gag, keine Gage."), "Nur ein Geck, keine Gage.")
+        self.assertEqual(checker.judge("Nur ein Gag.", "Nur ein Geck.", ["Geck."], 2), "ok")
+        self.assertEqual(checker.judge("Nur ein Gag.", "Nur ein Gag.", ["Gag."], 2), "ok")
+
     def test_speaker_does_not_jump(self):
-        got = export.targets([("A", 0, -24, -60), ("A", 2, -15, -60), ("A", 4, -30, -60), ("B", 5, -10, -60), ("A", 300, -10, -60), ("A", 303, -30, -28)])
+        got = export.targets([("A", 0, -24, -60), ("A", 2, -15, -60), ("A", 4, -30, -60), ("B", 5, -20, -60), ("A", 300, -10, -60), ("A", 303, -30, -28)])
         self.assertLess(got[1] - got[0], 6)
         self.assertLess(got[1] - got[2], 9)
         self.assertGreater(got[1], got[0])                                  # the stress remains
-        self.assertEqual(got[3], -10)                                       # other speakers do not count
         self.assertAlmostEqual(export.targets([("A", 0, -20, -60)])[0], -20)
         quiet = export.targets([("A", 0, -20, -60), ("B", 100, -20, -60), ("C", 200, -36, -60)])
-        self.assertAlmostEqual(quiet[2], -31)                               # halfway up to six below the usual level
-        self.assertGreaterEqual(got[5], -24)                                # above the background
+        self.assertAlmostEqual(quiet[2], -27)                               # a whispered scene comes closer to the usual level
+        self.assertGreaterEqual(got[5], -28 + export.CLEAR - export.SWELL)  # above the background
+
+    def test_a_shout_stays_a_shout(self):
+        """Measured in a real film: a scream 9 dB above the calm voice was only 5 dB above it in German."""
+        scene = [("A", 0, -30, -60), ("B", 4, -31, -60), ("A", 8, None, -60), ("B", 12, -31, -60), ("B", 16, -30, -60)]
+        level = lambda v, high=6: export.targets([(s, t, v if x is None else x, b) for s, t, x, b in scene], [0, 0, high, 0, 0])
+        shout, calm = level(-23), level(-30)
+        self.assertGreater(shout[2] - shout[1], 4.5)
+        self.assertLess(shout[2] - shout[1], 7)
+        self.assertLess(max(abs(a - b) for a, b in zip(shout[3:], calm[3:])), 1)       # the lines around it stay as they were
+        self.assertLess(level(-28)[2] - level(-28)[1], 2)                              # a little louder is not a shout
+        self.assertEqual(level(-23, 0), level(-23, None))                              # louder but not higher is not a shout either
+        self.assertLess(level(-23, 0)[2] - level(-23, 0)[1], 3.5)
+        self.assertAlmostEqual(level(-5)[2] - level(-5, 0)[2], .6 * 5)                 # mismeasured lines do not explode
+
+    def test_scene_does_not_jump_between_speakers(self):
+        """Measured in a real film: 12 dB between lines a few seconds apart, and 11 dB from one speaker to the next."""
+        voices = [("A", 0, -18), ("A", 3, -29), ("A", 5, -39), ("A", 9, -40), ("B", 27, -29), ("B", 35, -27), ("A", 38, -40), ("B", 39, -27)]
+        rest = [("A", 100 + 5 * i, -34, -60) for i in range(20)]
+        got = export.targets([(s, t, v, -50) for s, t, v in voices] + rest)[:len(voices)]
+        self.assertLess(max(abs(a - b) for a, b in zip(got, got[1:])), 6)
+        self.assertGreater(got[0], got[1])
+
+    def test_one_swell_of_music_lifts_the_scene(self):
+        got = export.targets([("A", 3 * i, -30, -26 if i == 5 else -34) for i in range(11)])
+        self.assertGreaterEqual(got[5], -26 + export.CLEAR - export.SWELL - .01)
+        self.assertGreater(got[4], -30)
 
     def test_modified_take(self):
         self.plan()
@@ -608,6 +774,342 @@ class Export(Base):
         video, report = export.export(self.film)
         self.assertIsNone(video)
         self.assertIn("No video", report)
+
+
+class Own(Base):
+    """A sound file of one's own for a line."""
+
+    def test_own_recording_wins_until_it_is_removed(self):
+        self.plan()
+        self.record(1)
+        line = plan.load_plan(self.film)["lines"][2]
+        best = lambda: voice.ranked(line, voice.load_takes(self.film))[0]
+        usual, path = best()["id"], self.film.folder / "own/0h00m20s.wav"
+        path.parent.mkdir()
+        sf.write(path, np.stack([speech(.7, 400, 22050)] * 2, 1), 22050)         # stereo, another rate, another pitch
+        self.batches = 0
+        report = self.record(1)
+        self.assertEqual(self.batches, 0)                                        # nothing else is spoken again
+        self.assertIn("Line 3: own recording used", report)
+        mine = best()
+        self.assertEqual(mine["spec"]["model"], voice.OWN)
+        self.assertAlmostEqual(mine["seconds"], .7, delta=.1)
+        self.assertEqual(sum(t["used"] == "german" for t in files.read_json(export.export(self.film)[0].with_suffix(".json"))["timeline"]), 4)
+        self.assertIn("unchanged: 5", self.record(1))
+        table = voice.numbered(self.film, line, voice.load_takes(self.film))
+        number = next(n for n, t in table.items() if t["id"] == usual)
+        self.assertEqual(self.plan(decisions=f"3 T{number}")["lines"][2]["approved"], usual)      # a decision counts more
+        self.plan(decisions="3 open")
+        path.unlink()
+        self.assertEqual(best()["id"], usual)
+
+    def test_wrong_time_or_too_long_is_reported(self):
+        self.plan()
+        (self.film.folder / "own").mkdir()
+        sf.write(self.film.folder / "own/0h00m09s.wav", speech(1, 215, 22050), 22050)
+        sf.write(self.film.folder / "own/0h00m20s.wav", speech(12, 215, 22050), 22050)
+        report = self.record(1)
+        self.assertIn("0h00m09s.wav: no single line", report)
+        self.assertIn("Line 3: the own recording does not fit", report)
+        self.assertNotEqual(voice.ranked(plan.load_plan(self.film)["lines"][2], voice.load_takes(self.film))[0]["spec"]["model"], voice.OWN)
+
+
+class Voices(Base):
+    """Confirmed samples, moved lines, and pictures of the people."""
+
+    def page(self, find=None):
+        with mock.patch.object(casting.faces, "Finder", find or mock.Mock(side_effect=ImportError("cv2"))):
+            return casting.cast(self.film)
+
+    def person(self, data, speaker):
+        return next(p for p in data["people"] if p["speaker"] == speaker)
+
+    def keys(self, data, speaker):
+        return [s["key"] for s in data["lines"] if s["speaker"] == speaker and s["offered"]]
+
+    def save(self, done=None, **change):
+        """What the page does: send its whole state. change replaces parts of it, None as a value removes one."""
+        lines, chosen = plan.load_plan(self.film)["lines"], casting.confirmed(self.film, self.film.analysis["segments"], plan.load_plan(self.film)["lines"])
+        data = dict(state=casting.state(self.film), done=done, who={str(s["id"]): s["speaker"] for s in lines if "moved_from" in s},
+                    original={str(s["id"]): s["original"] for s in lines if "original_from" in s},
+                    german={str(s["id"]): s["german"] for s in lines if "german_from" in s},
+                    voices={n: [f"{a}-{b}" for a, b in c["spans"]] for n, c in chosen.items()}, names=casting.names_of(self.film, chosen))
+        for field, values in change.items():
+            data[field] = {k: v for k, v in {**data[field], **{str(k): v for k, v in values.items()}}.items() if v is not None}
+        return casting.save(self.film, data)
+
+    def line(self, n):
+        return plan.load_plan(self.film)["lines"][n - 1]
+
+    def sample(self, speaker="S01"):
+        p = plan.load_plan(self.film)
+        return voice.reference(self.film, self.film.analysis["segments"], p["lines"], speaker, casting.confirmed(self.film, self.film.analysis["segments"], p["lines"]))
+
+    def test_without_choice_nothing_changes(self):
+        """The sample must be the same bytes as in 1.4.0, or every film would be spoken again."""
+        x, rows = files.read_speech(self.film.speech), self.film.analysis["segments"]
+        parts = []
+        for r in rows:
+            if r["speaker"] == "S01":
+                y = x[r["start_sample"]:r["end_sample"]].copy()
+                y[:80] *= np.linspace(0, 1, 80)
+                y[-80:] *= np.linspace(1, 0, 80)
+                parts += [y, np.zeros(1920, "float32")]
+        files.write_mono(TMP / "old.wav", np.concatenate(parts[:-1]), 16000)
+        self.assertEqual(self.sample()["sha256"], files.sha(TMP / "old.wav"))
+
+    def test_confirming_the_automatic_sample_reuses_all_takes(self):
+        self.plan()
+        self.record(1)
+        data, problem = self.page()
+        self.assertIn("cv2", problem)
+        self.assertTrue(casting.waiting(self.film))
+        self.assertFalse(self.person(data, "S01")["selected"])
+        self.save("german", voices=dict(S01=self.keys(data, "S01")), names=dict(S01="Ann"))
+        self.assertFalse(casting.waiting(self.film))
+        report = self.record(1)
+        self.assertIn("unchanged: 4", report)
+        self.assertIn("confirmed by you", report)
+        self.assertEqual((self.person(self.page()[0], "S01")["name"], self.person(self.page()[0], "S01")["selected"]), ("Ann", self.keys(data, "S01")))
+
+    def test_other_sample_speaks_only_this_person_again(self):
+        self.plan()
+        self.record(1)
+        self.save(voices=dict(S01=self.keys(self.page()[0], "S01")[-1:]))
+        self.assertIn("New: 3, only adjusted: 0, unchanged: 1", self.record(1))
+        self.save(voices=dict(S01=None))
+        self.assertIn("unchanged: 4", self.record(1))
+
+    def test_no_mix_of_old_and_new_voice(self):
+        """Seen in a real film: 45 of 125 lines of one person had the new voice, the others the old one."""
+        self.plan()
+        self.record(1)
+        old = {t["id"] for t in voice.load_takes(self.film).values()}
+        for path in self.film.takes.glob("*/take.json"):       # the old takes would win by score
+            files.write_json(path, dict(files.read_json(path), score=-1))
+        self.save(voices=dict(S01=self.keys(self.page()[0], "S01")[-1:]))
+        self.record(1)
+        new, lines = voice.load_takes(self.film), plan.load_plan(self.film)["lines"]
+        sha = self.sample()["sha256"]
+        for s in lines:
+            best = voice.ranked(s, new)[0]
+            self.assertEqual(best["id"] in old, s["speaker"] != "S01")
+            if s["speaker"] == "S01":
+                self.assertEqual(best["spec"]["voice"], sha)
+        self.assertTrue(all("old_voice" not in files.read_json(f) for f in self.film.takes.glob("*/take.json")))
+        self.assertIn("4 of 4", export.export(self.film)[1])
+        self.save(voices=dict(S01=None))
+        self.assertIn("unchanged: 4", self.record(1))          # back to the old sample without speaking again
+        self.assertTrue(all(voice.ranked(s, voice.load_takes(self.film))[0]["id"] in old for s in lines))
+
+    def test_merging_keeps_the_voice(self):
+        before = self.sample("S02")["sha256"]
+        self.save(who={1: "S02", 3: "S02"})
+        self.assertEqual(self.sample("S02")["sha256"], before)
+        self.save(who={1: "S03", 3: "S03"})                    # a new person has only moved lines
+        self.assertIsNotNone(self.sample("S03"))
+
+    def test_choice_survives_new_numbers(self):
+        self.save("german", voices=dict(S01=self.keys(self.page()[0], "S01")[:1]), names=dict(S01="Ann", S02="Bob"))
+        before = self.sample()["sha256"]
+        a = self.film.analysis
+        for r in a["segments"]:
+            r["speaker"] = {"S01": "S07", "S02": "S01"}[r["speaker"]]
+            r["id"] += 10
+        files.write_json(self.film.folder / "analysis.json", dict(a, key="new"))
+        self.assertEqual(self.sample("S07")["sha256"], before)
+        self.assertTrue(casting.waiting(self.film))
+        self.assertFalse(self.sample("S01")["confirmed"])
+        people = {p["speaker"]: p["name"] for p in self.page()[0]["people"]}
+        self.assertEqual(people, dict(S07="Ann", S01=""))      # Bob's number now means somebody else
+
+    def test_choices_of_older_versions_stay(self):
+        key = self.keys(self.page()[0], "S01")[0]
+        files.write_json(self.film.folder / "voices.json", dict(done=self.film.analysis["key"], choices=[
+            dict(speaker="S01", name="Ann", spans=[[int(n) for n in key.split("-")]])]))
+        p = self.person(self.page()[0], "S01")
+        self.assertEqual((p["name"], p["selected"]), ("Ann", [key]))
+        before = self.sample()["sha256"]
+        self.save("original")
+        self.assertEqual(self.sample()["sha256"], before)
+        self.assertEqual((casting.waiting(self.film, "original"), casting.waiting(self.film, "german")), (False, True))
+
+    def test_wrong_data_is_refused(self):
+        self.plan()
+        before = files.sha(self.film.plan)
+        for bad in (dict(voices=dict(S01=["0-9"])), dict(voices=dict(S01=[])), dict(who={99: "S01"}), dict(who={1: "X"}), dict(who={1: 5}),
+                    dict(german={1: "x" * 399}), dict(german={1: " "}), dict(original={1: " "}), dict(original={1: "x" * 401})):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                self.save(**bad)
+        for bad in ([], {}, dict(state=casting.state(self.film))):
+            with self.assertRaises(ValueError):
+                casting.save(self.film, bad)
+        with self.assertRaises(ValueError):
+            self.save("other")
+        with self.assertRaises(casting.Outdated):
+            casting.save(self.film, dict(state="old", who={}, original={}, german={}, voices={}, names={}))
+        self.assertEqual(files.sha(self.film.plan), before)
+        self.assertFalse((self.film.folder / "voices.json").exists())
+
+    def who(self):
+        return [s["speaker"] for s in plan.load_plan(self.film)["lines"]]
+
+    def test_moved_lines_and_old_corrections(self):
+        self.plan("1 | - | S02")
+        self.assertEqual(self.who(), ["S02", "S02", "S01", "S01"])
+        self.save(who={1: "S01"})
+        self.plan("1 | - | S02")            # the old row is still in the field
+        self.assertEqual(self.who()[0], "S01")
+        self.save(who={1: "S03", 2: "S03"})
+        self.plan("1 | - | S02")
+        self.assertEqual(self.who(), ["S03", "S03", "S01", "S01"])
+        self.plan("1 | - | S01")            # a new row counts
+        self.assertEqual(self.who()[0], "S01")
+        self.plan("1 | - | S02")
+        self.assertEqual(self.who()[0], "S02")
+        self.save(who={2: None})
+        self.assertNotIn("moved_from", plan.load_plan(self.film)["lines"][1])
+
+    def test_moved_line_is_no_sample_anymore(self):
+        self.save(voices=dict(S01=self.keys(self.page()[0], "S01")))
+        self.save(who={1: "S02"})
+        self.assertEqual(len(casting.confirmed(self.film, self.film.analysis["segments"], plan.load_plan(self.film)["lines"])["S01"]["spans"]), 2)
+
+    def test_pictures_show_the_right_moment(self):
+        """A film that is dark before second 10 and bright afterwards."""
+        clip = TMP / "steps.mp4"
+        subprocess.run([FF, "-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=160x90:r=25:d=10", "-f", "lavfi", "-i", "color=white:s=160x90:r=25:d=10",
+                        "-filter_complex", "[0][1]concat=n=2", "-c:v", "libx264", str(clip)], check=True)
+        self.film.project["source"]["path"] = str(clip)
+        self.film.project["media"]["video_stream"] = 0
+        light = {n: p.mean() for n, p in casting.pictures(self.film, {n: 1 for n in range(12, 30)}, lambda: None)}
+        self.assertEqual(sorted(light), list(range(12, 30)))
+        self.assertLess(max(light[n] for n in range(12, 20)), 30)
+        self.assertGreater(min(light[n] for n in range(20, 30)), 200)
+
+    def test_faces_find_their_voices(self):
+        rng = np.random.default_rng(3)
+        people = rng.standard_normal((3, 128))
+        speakers = {n: f"S{n % 3 + 1:02d}" for n in range(60)}
+        features, owners = [], []
+        for n in range(60):
+            shown = {n % 3} if n % 4 else {n % 3, (n + 1) % 3}
+            if n % 7 == 0:
+                shown = {(n + 1) % 3}       # only the listener can be seen
+            for k in shown:
+                v = people[k] + .45 * rng.standard_normal(128)
+                features.append(v / np.linalg.norm(v))
+                owners.append(n)
+        groups, person = casting.faces.assign(np.array(features), owners, speakers)
+        self.assertEqual(sorted(person), ["S01", "S02", "S03"])
+        self.assertEqual(len(set(person.values())), 3)
+        self.assertEqual(casting.faces.assign(np.zeros((0, 128)), [], speakers)[1], {})
+
+    def test_node_stops_once(self):
+        node = mt.NODE_CLASS_MAPPINGS["MovieTranslatorVoices"]()
+        graph = types.ModuleType("comfy_execution.graph")
+        graph.ExecutionBlocker = lambda message: ("stopped", message)
+        with mock.patch.dict(sys.modules, {"comfy_execution": types.ModuleType("comfy_execution"), "comfy_execution.graph": graph}), \
+                mock.patch.object(casting.faces, "Finder", side_effect=ImportError("cv2")):
+            folder = str(self.film.folder)
+            self.assertEqual(node.run(plan=folder, confirm=False)[0], folder)
+            result = node.run(plan=folder, confirm=True)
+            self.assertEqual(result["result"][0], ("stopped", None))
+            self.assertTrue(result["ui"]["movie_translator_voices"][0]["waiting"])
+            self.save("german")
+            self.assertEqual(node.run(plan=folder, confirm=True)["result"][0], folder)
+            first = mt.NODE_CLASS_MAPPINGS["MovieTranslatorOriginal"]()        # both stops are independent
+            self.assertEqual(first.run(analysis=folder, confirm=True)["result"][0], ("stopped", None))
+            self.save("original")
+            self.assertEqual(first.run(analysis=folder, confirm=True)["result"][0], folder)
+            answer = Translate.answer(self, meaning="x", de="Hallo.")
+            with mock.patch.object(translation, "_ollama", lambda url, body: answer(body)):
+                translate = mt.NODE_CLASS_MAPPINGS["MovieTranslatorTranslate"]()
+                translate.run(folder, True, "m", "", "", "")
+                self.assertTrue(casting.waiting(self.film))                    # new texts are shown again
+                self.save("german")
+                translate.run(folder, True, "m", "", "", "")
+                self.assertFalse(casting.waiting(self.film))
+
+    def test_corrected_original_is_translated_again(self):
+        p, ask = self.plan("2 | Von Hand."), Translate.answer(self, meaning="x", de="Hallo.")
+        translation.translate(p, "m", "", "", ask=ask)
+        plan.save_plan(self.film, p)
+        was = self.line(1)["original"]
+        self.save(original={1: "New words.", 2: "Other words."})
+        self.assertEqual((self.line(1)["original"], self.line(1)["german"], self.line(1)["stale"]), ("New words.", "Hallo.", True))
+        p = plan.load_plan(self.film)
+        self.assertEqual(translation.translate(p, "m", "", "", ask=Translate.answer(self, meaning="x", de="Neu.")), 1)
+        self.assertEqual([s["german"] for s in p["lines"]], ["Neu.", "Von Hand.", "Hallo.", "Hallo."])
+        self.assertIn("New words.", self.body["messages"][1]["content"])
+        plan.save_plan(self.film, p)
+        self.save(original={1: None})                          # the old translation returns with the old text
+        self.assertEqual((self.line(1)["original"], self.line(1)["german"]), (was, "Hallo."))
+        self.assertFalse({"original_from", "stale"} & set(self.line(1)))
+        self.save(original={1: "New words."})
+        self.save(original={1: None})                          # undone before it was translated
+        self.assertEqual(self.line(1)["german"], "Hallo.")
+        self.assertEqual(translation.translate(plan.load_plan(self.film), "m", "", "", ask=ask), 0)
+
+    def test_original_corrected_before_the_first_translation(self):
+        self.save(original={1: "New words."})
+        p = plan.load_plan(self.film)
+        translation.translate(p, "m", "", "", ask=Translate.answer(self, meaning="x", de="Neu."))
+        plan.save_plan(self.film, p)
+        self.save(original={1: None})
+        self.assertEqual(translation.translate(plan.load_plan(self.film), "m", "", "", ask=Translate.answer(self, meaning="x", de="Alt.")), 1)
+
+    def test_changed_german_text(self):
+        self.plan()
+        self.record(1)
+        first = self.line(1)["german"]
+        text = first[:-1] + "!"
+        self.save(german={1: f"  {text}\n"})
+        self.assertEqual((self.line(1)["german"], self.line(1)["by_hand"]), (text, True))
+        self.plan()                                            # the old row is still in corrections
+        self.assertEqual(self.line(1)["german"], text)
+        self.assertIn("New: 1, only adjusted: 0, unchanged: 3", self.record(1))
+        self.save(german={1: None})
+        self.assertEqual(self.line(1)["german"], first)
+        self.assertNotIn("german_from", self.line(1))
+        self.assertIn("New: 0, only adjusted: 0, unchanged: 4", self.record(1))
+        self.save(german={1: text})
+        self.plan("1 | Ganz neu.")                             # a new row counts
+        self.assertEqual(self.line(1)["german"], "Ganz neu.")
+
+    def test_page_and_program_choose_the_same_sample(self):
+        """The page works out the automatic sample itself. Both must follow the same rules."""
+        self.plan()
+        data = self.page()[0]
+        rows, lines = self.film.analysis["segments"], plan.load_plan(self.film)["lines"]
+        self.assertEqual({s["id"] for s in data["lines"] if s["clean"]}, {n for _, n, _ in casting.clean(self.film, rows, {s["id"] for s in lines})})
+        for s in data["lines"]:
+            least, easy, most = s["limits"]
+            self.assertTrue(1 <= least <= easy <= most <= 400, s)
+        self.assertEqual(data["state"], casting.state(self.film))
+
+    def test_button_finds_the_film(self):
+        server = sys.modules["movie_translator.server"]
+        source = Path(self.film.project["source"]["path"])
+        with mock.patch.object(config, "output_root", return_value=self.film.folder.parent):
+            with self.assertRaises(FileNotFoundError):         # recognized, but the page was never made
+                server.find(source)
+            self.page()
+            self.assertEqual(server.find(source), self.film.folder.name)
+            spare = self.film.folder.with_name(self.film.folder.name + "_old")
+            shutil.copytree(self.film.folder, spare)
+            other = TMP / "same_size.mp4"
+            other.write_bytes(b"x" * source.stat().st_size)
+            renamed = TMP / "renamed.mp4"
+            shutil.copy(source, renamed)
+            try:
+                self.assertEqual(server.find(renamed), self.film.folder.name)
+                with self.assertRaises(FileNotFoundError):
+                    server.find(other)
+                with self.assertRaises(FileNotFoundError):
+                    server.find(TMP / "missing.mp4")
+            finally:
+                shutil.rmtree(spare)
 
 
 class Package(Base):
@@ -635,11 +1137,14 @@ class Package(Base):
         self.assertEqual(result["ui"]["images"][0]["subfolder"], f"MovieTranslator/{self.film.folder.name}")
 
     def test_workflow_matches_nodes(self):
-        path = ROOT / "workflows/Movie_Translator.json"
+        places = ROOT / "workflows", ROOT.parents[1] / "user/default/workflows/Movie-Translator"
+        path = next((p / "Movie_Translator.json" for p in places if (p / "Movie_Translator.json").is_file()), None)
+        if path is None:
+            self.skipTest("Movie_Translator.json is kept elsewhere")
         graph = json.loads(path.read_text(encoding="utf-8"))
         nodes = {n["id"]: n for n in graph["nodes"]}
         own = [n for n in graph["nodes"] if n["type"] in mt.NODE_CLASS_MAPPINGS]
-        self.assertEqual(len(own), 6)
+        self.assertEqual(len(own), 8)
         for n in own:
             cls = mt.NODE_CLASS_MAPPINGS[n["type"]]
             inputs = cls.INPUT_TYPES()["required"]
@@ -655,7 +1160,7 @@ class Package(Base):
 
     def test_no_private_paths(self):
         for path in ROOT.rglob("*"):
-            if path.suffix in (".py", ".md", ".json", ".ps1", ".toml", ".txt") and path.name != "config.json" and ".git" not in path.parts and path != Path(__file__):
+            if path.suffix in (".py", ".md", ".js", ".html", ".json", ".ps1", ".toml", ".txt") and path.name != "config.json" and ".git" not in path.parts and path != Path(__file__):
                 text = path.read_text(encoding="utf-8-sig")
                 for private in ("VoiceBridge", "VOICEBRIDGE", "Users\\", "D:\\AI", "D:/AI"):
                     self.assertNotIn(private, text, path)

@@ -1,6 +1,6 @@
 # Contributing
 
-Run the tests from this folder. They need Python 3.10+, NumPy, SciPy, SoundFile and FFmpeg in PATH, but no graphics card and no models:
+Run the tests from this folder. They need Python 3.10+, NumPy, SciPy, SoundFile, soxr, OpenCV, Pillow, PyTorch and FFmpeg in PATH, but no graphics card and no models:
 
 ```sh
 python -B -m unittest discover -s tests -v

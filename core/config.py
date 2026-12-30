@@ -25,8 +25,8 @@ def settings():
         ffprobe=shutil.which("ffprobe") or "ffprobe",
         audiocpp_cli=shutil.which("audiocpp_cli") or str(COMFY / "tools/audio_cpp/audiocpp_cli.exe"),
         moss_model=str(MODELS / "MOSS/moss-transcribe-diarize-bf16.gguf"),
-        aligner_model=str(MODELS / "Qwen3-ASR/Qwen3-ForcedAligner-0.6B"),
-        checker_model=str(MODELS / "Qwen3-ASR/Qwen3-ASR-0.6B"),
+        aligner_model=str(MODELS / "Qwen3-ASR/Qwen3-ForcedAligner-0.6B-hf"),
+        checker_model=str(MODELS / "Qwen3-ASR/Qwen3-ASR-0.6B-hf"),
         confucius_dir=str(COMFY / "tools/Confucius4-TTS"),
         ollama_url="http://127.0.0.1:11434",
         device="cuda",
@@ -50,3 +50,10 @@ def tool(name):
     if not path.is_absolute() or not path.exists():
         raise FileNotFoundError(f"{name} not found: {path}. Set it in {PACKAGE / 'config.json'}, see docs/INSTALLATION.md")
     return path
+
+
+def native_model(name, path):
+    """The Qwen models exist in two formats. Only the one for transformers, ending in -hf, can be loaded here."""
+    file = Path(path) / "config.json"
+    if not file.is_file() or "thinker_config" in json.loads(file.read_text(encoding="utf-8")):
+        raise ValueError(f"{name}: {path} is not in the transformers format. Download the version ending in -hf, see docs/MODELS.md")

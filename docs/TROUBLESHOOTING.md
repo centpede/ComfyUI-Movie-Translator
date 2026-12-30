@@ -12,6 +12,7 @@
 | `corrections, row 1` | Write only `5 \| German text`, without the name of the field. |
 | A line stays English | The report under **Result** gives the reason. Usually the text is too long: enter a shorter one in corrections. |
 | Wrong voice for a line | Assign the speaker, for example `12 \| - \| S02`. |
+| **05** or **07** shows no faces | The report there names the reason: OpenCV or a [model](MODELS.md) is missing. |
 | Wrong pronunciation | Write the word the way it sounds, or record again with `redo1`. |
 | All takes failed | Read the newest `batch-….log` in the `takes` folder of the film. |
 | Out of memory | Close other programs that use the graphics card. |

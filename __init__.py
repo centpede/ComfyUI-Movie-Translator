@@ -1,11 +1,11 @@
 """Movie Translator for ComfyUI: dub films into German with the original voices."""
 from pathlib import Path
 
-from .core import analysis as _analysis
+from .core import analysis as _analysis, casting as _casting
 from .core import config, export as _export, plan as _plan, review as _review, translation as _translation, voice as _voice
 from .core.film import TESTED_SECONDS, Film, import_film
 
-__version__ = "1.3.0"
+__version__ = "1.5.3"
 
 PROJECT, ANALYSIS, PLAN = "MOVIE_TRANSLATOR_PROJECT", "MOVIE_TRANSLATOR_ANALYSIS", "MOVIE_TRANSLATOR_PLAN"
 
@@ -42,8 +42,7 @@ class MovieTranslatorImport(_Node):
             raise ValueError("The video is trimmed in ComfyUI. Export the shorter clip as a file first.")
         note = ""
         if film.seconds > TESTED_SECONDS:
-            note = (f"\nNote: clips over {TESTED_SECONDS // 60} minutes have not been tested yet. "
-                    "The speech recognition may need more than 12 GB of graphics memory and become very slow.")
+            note = (f"\nNote: clips over {TESTED_SECONDS // 60} minutes have not been tested yet.")
             print("[Movie Translator]" + note.replace("\n", " "), flush=True)
         x, rate = sf.read(str(film.audio), dtype="float32", always_2d=True)
         return str(film.folder), {"waveform": torch.from_numpy(x.T.copy()).unsqueeze(0), "sample_rate": rate}, \
@@ -96,6 +95,7 @@ class MovieTranslatorTranslate(_Always):
             show = _progress("Translating line")
 
             def saved(done, total):
+                _casting.ask_again(film)        # also if this run is stopped halfway
                 _plan.save_plan(film, plan)     # a stopped run continues here
                 show(done, total)
                 _tick()
@@ -105,6 +105,50 @@ class MovieTranslatorTranslate(_Always):
                                                 film.analysis["language"], progress=saved)
             _plan.save_plan(film, plan)
         return str(film.folder), _plan.report(plan, corrected, translated)
+
+
+class _Confirm(_Always):
+    """Stops the workflow until the page was saved. Everything behind it waits."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {cls.RETURN_NAMES[0]: (cls.RETURN_TYPES[0],),
+                             "confirm": ("BOOLEAN", {"default": True, "tooltip": cls.TIP + " Off: never stop. What you have changed before stays in use."})}}
+
+    def run(self, confirm, **given):
+        given = given[self.RETURN_NAMES[0]]
+        film = Film(given)
+        lines = _plan.load_plan(film)["lines"]
+        count = lambda field: sum(field in s for s in lines)
+        text = (f"Voices chosen by you: {len(_casting.confirmed(film, film.analysis['segments'], lines))}, all others are automatic. Lines given to someone else: "
+                f"{count('moved_from')}. Corrected texts: {count('original_from')} original, {count('german_from')} German.")
+        if not confirm:
+            return given, "Not asked. " + text
+        waiting = _casting.waiting(film, self.STEP)
+        if not waiting and (film.folder / "casting/casting.json").is_file():
+            return {"ui": {"movie_translator_voices": [dict(film=film.folder.name, step=self.STEP, waiting=False)]}, "result": (given, text)}
+        _, problem = _casting.cast(film, _tick, _progress("Picture"))
+        ui = {"movie_translator_voices": [dict(film=film.folder.name, step=self.STEP, waiting=waiting)]}
+        text += f"\n{problem}" if problem else ""
+        if waiting:
+            print("[Movie Translator] Waiting for you: check the page and click 'Save and continue'", flush=True)
+            from comfy_execution.graph import ExecutionBlocker
+            return {"ui": ui, "result": (ExecutionBlocker(None), "Waiting for you. Click the button to open the page. " + text)}
+        return {"ui": ui, "result": (given, text)}
+
+
+class MovieTranslatorOriginal(_Confirm):
+    STEP = "original"
+    TIP = "On: stop once per film before the translation, to check voices, speakers and the recognized text."
+    RETURN_TYPES = (ANALYSIS, "STRING")
+    RETURN_NAMES = ("analysis", "report")
+
+
+class MovieTranslatorVoices(_Confirm):
+    STEP = "german"
+    TIP = "On: stop after every new translation, to check the German text, speakers and voices."
+    RETURN_TYPES = (PLAN, "STRING")
+    RETURN_NAMES = ("plan", "report")
 
 
 class MovieTranslatorSpeak(_Always):
@@ -191,7 +235,13 @@ def _free():
 
 
 _NAMES = {MovieTranslatorImport: "1 · Import Film", MovieTranslatorAnalyze: "2 · Recognize Speech and Speakers",
-          MovieTranslatorTranslate: "3 · Translate", MovieTranslatorSpeak: "4 · Speak", MovieTranslatorReview: "5 · Review",
-          MovieTranslatorExport: "6 · Export Video"}
+          MovieTranslatorOriginal: "3 · Check Voices and Original Text", MovieTranslatorTranslate: "4 · Translate",
+          MovieTranslatorVoices: "5 · Check Translation and Voices", MovieTranslatorSpeak: "6 · Speak",
+          MovieTranslatorReview: "7 · Review", MovieTranslatorExport: "8 · Export Video"}
 NODE_CLASS_MAPPINGS = {k.__name__: k for k in _NAMES}
 NODE_DISPLAY_NAME_MAPPINGS = {k.__name__: f"Movie Translator | {v}" for k, v in _NAMES.items()}
+WEB_DIRECTORY = "./web"
+
+from . import server as _server  # noqa: E402
+
+_server.register()

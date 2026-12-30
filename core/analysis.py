@@ -3,23 +3,24 @@ import gc
 import json
 import math
 from pathlib import Path
+import re
 import subprocess
 import tempfile
-import unicodedata
+from types import SimpleNamespace
 
 import numpy as np
 import soundfile as sf
 
-from . import config
-from .files import digest, read_json, sha, write_json
+from . import config, speakers
+from .files import digest, letters, read_json, sha, write_json
 from .film import RATE, SPEECH_RATE
 
 VERSION = 2
 MIN_LINE = .2            # seconds
-
-
-def letters(text):
-    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+# In one piece, the time stamps of a 75 minute film slipped by half a minute near the end. Sections of 20 minutes stay exact.
+WHOLE = 1500             # seconds, up to here a clip is recognized in one piece
+SECTION, OVERLAP = 1200, 180
+WINDOW, ENOUGH, IN_PLACE = 300, 20, .7   # seconds, words, and share of words that must be found where the recognition says
 
 
 def stamp(path):
@@ -99,12 +100,14 @@ def transcribe(wav, frames, cli, model, device, log):
 
 def align(wav, rows, model, language, device):
     import torch
-    from qwen_asr import Qwen3ForcedAligner
+    from transformers import AutoProcessor, Qwen3ASRForTokenClassification
+    config.native_model("aligner_model", model)
     if device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA is not available")
     gpu = device == "cuda"
-    aligner = Qwen3ForcedAligner.from_pretrained(str(model), dtype=torch.bfloat16 if gpu else torch.float32,
-                                                 device_map="cuda:0" if gpu else "cpu")
+    processor = AutoProcessor.from_pretrained(str(model), local_files_only=True)
+    aligner = Qwen3ASRForTokenClassification.from_pretrained(str(model), dtype=torch.bfloat16 if gpu else torch.float32,
+        local_files_only=True).to("cuda:0" if gpu else "cpu").eval()
     problems = []
     try:
         x, _ = sf.read(str(wav), dtype="float32")
@@ -113,9 +116,13 @@ def align(wav, rows, model, language, device):
             try:
                 if not letters(row["text"]):
                     raise ValueError("no letters in text")
+                inputs, words = processor.prepare_forced_aligner_inputs(audio=clip, transcript=row["text"], language=language)
+                inputs = inputs.to(aligner.device, aligner.dtype)
                 with torch.inference_mode():
-                    result = aligner.align(audio=(clip, SPEECH_RATE), text=row["text"], language=language)
-                row["words"] = usable_words(result[0].items, row)
+                    logits = aligner(**inputs).logits
+                times = processor.decode_forced_alignment(logits=logits, input_ids=inputs["input_ids"], word_lists=words,
+                                                          timestamp_token_id=aligner.config.timestamp_token_id)[0]
+                row["words"] = usable_words([SimpleNamespace(**t) for t in times], row)
             except torch.cuda.OutOfMemoryError:
                 raise
             except Exception as exc:   # one difficult line must not stop a film
@@ -144,7 +151,112 @@ def save_vocals(film, audio):
             out.write(piece)
 
 
-def analyze(film, vocals, language, transcriber=transcribe, aligner=align):
+def slipped(rows):
+    """Stretches in which the words are not where the recognition says, as (start, share of words found)."""
+    count = {}
+    for r in rows:
+        words = len(re.findall(r"[^\W_][\w'’-]*", r["text"]))
+        entry = count.setdefault(int(r["start"] // WINDOW), [0, 0])
+        entry[0] += min(len(r["words"]), words)
+        entry[1] += words
+    return [(k * WINDOW, a / b) for k, (a, b) in sorted(count.items()) if b >= ENOUGH and a / b < IN_PLACE]
+
+
+def split(seconds):
+    """Equal sections of at most 20 minutes. Neighbors share three minutes."""
+    n = math.ceil((seconds - OVERLAP) / (SECTION - OVERLAP))
+    step = (seconds - OVERLAP) / n
+    return [(round(i * step, 3), min(round(i * step + step + OVERLAP, 3), seconds)) for i in range(n)]
+
+
+def seam(left, right, start, end):
+    """Time inside the shared stretch where both passes are silent for the longest time, away from the unsure edges."""
+    margin = min(20., (end - start) / 4)
+    spans = [(r["start"], r["end"]) for r in left + right if r["end"] > start and r["start"] < end]
+
+    def room(t):
+        return min((max(a - t, t - b) for a, b in spans), default=end - start)
+
+    times = [start + margin + i * .05 for i in range(int((end - start - 2 * margin) / .05) + 1)]
+    return max(times, key=lambda t: (min(room(t), 5.), -abs(t - (start + end) / 2)))
+
+
+def join(parts):
+    """One list of rows without gaps or repetitions. parts: (start, end, rows) in order."""
+    rows, lower = [], -math.inf
+    for i, (_, end, found) in enumerate(parts):
+        upper = seam(found, parts[i + 1][2], parts[i + 1][0], end) if i + 1 < len(parts) else math.inf
+        for r in found:
+            if lower <= (r["start"] + r["end"]) / 2 < upper:
+                if rows and r["start"] < rows[-1]["end"]:      # only if nobody pauses for three minutes
+                    r = dict(r, start=rows[-1]["end"], start_sample=rows[-1]["end_sample"])
+                    r["words"] = [w for w in r["words"] if w["start"] >= r["start"]]
+                    if r["end"] - r["start"] < MIN_LINE:
+                        continue
+                rows.append(r)
+        lower = upper
+    return rows
+
+
+def recognize_part(film, start, end, language, run):
+    """One section as if it were a film of its own, with the times of the whole film."""
+    first = round(start * SPEECH_RATE)
+    x, _ = sf.read(str(film.speech), start=first, stop=round(end * SPEECH_RATE), dtype="int16")
+    log = film.folder / f"transcription-{int(start // 60):03d}min.log"
+    with tempfile.TemporaryDirectory(prefix="section-", dir=film.folder) as tmp:
+        piece = Path(tmp) / "section.wav"
+        sf.write(str(piece), x, SPEECH_RATE, subtype="PCM_16")
+        rows, notes = run["transcriber"](piece, len(x), run["cli"], run["moss"], run["device"], log)
+        if rows:
+            run["aligner"](piece, rows, run["words"], language, run["device"])    # its notes name lines of this section only
+    for r in rows:
+        r.update(start_sample=r["start_sample"] + first, end_sample=r["end_sample"] + first)
+        r.update(start=r["start_sample"] / SPEECH_RATE, end=r["end_sample"] / SPEECH_RATE)
+        for w in r["words"]:
+            w.update(start=round(w["start"] + first / SPEECH_RATE, 6), end=round(w["end"] + first / SPEECH_RATE, 6))
+    return rows, [f"Section from minute {start / 60:.0f}: {note}" for note in notes]
+
+
+def recognize_sections(film, seconds, language, run, printer):
+    """Recognize a long film in overlapping sections and find the same people in all of them."""
+    parts, problems, sections = [], [], split(seconds)
+    for i, (start, end) in enumerate(sections, 1):
+        print(f"[Movie Translator] Section {i} of {len(sections)}, from minute {start / 60:.0f} to {end / 60:.0f}", flush=True)
+        rows, notes = recognize_part(film, start, end, language, run)
+        pieces = [(start, end, rows)]
+        if slipped(rows):
+            print("[Movie Translator] Time stamps slipped, trying again in two halves", flush=True)
+            middle = (start + end) / 2
+            halves, more = [], []
+            for a, b in ((start, middle + OVERLAP / 2), (middle - OVERLAP / 2, end)):
+                found, extra = recognize_part(film, a, b, language, run)
+                halves.append((a, b, found))
+                more += extra
+            if len(slipped(join(halves))) < len(slipped(rows)):
+                pieces, notes = halves, more
+        parts += pieces
+        problems += notes
+    everything = [r for *_, rows in parts for r in rows]
+    try:
+        print("[Movie Translator] Comparing the voices of all sections", flush=True)
+        found = printer(film.speech, everything, film.folder / "speakers.log")
+    except Exception as exc:      # the shared lines still say who is who
+        found = [None] * len(everything)
+        problems.append(f"The voices could not be compared, so speakers may change their number between sections ({exc})")
+    prints, k = [], 0
+    for *_, rows in parts:
+        prints.append(found[k:k + len(rows)])
+        k += len(rows)
+    speakers.unite([rows for *_, rows in parts], prints)
+    rows, names = join(parts), {}
+    for i, r in enumerate(rows, 1):
+        r.update(id=i, speaker=names.setdefault(r.pop("person"), f"S{len(names) + 1:02d}"))
+        if not r["words"]:
+            problems.append(f"Line {i}: no word times")
+    return rows, problems
+
+
+def analyze(film, vocals, language, transcriber=transcribe, aligner=align, printer=speakers.voices):
     language = language.strip()
     if not language:
         raise ValueError("Enter the language of the film, for example English")
@@ -154,15 +266,26 @@ def analyze(film, vocals, language, transcriber=transcribe, aligner=align):
     subprocess.run([str(config.tool("ffmpeg")), "-v", "error", "-nostdin", "-y", "-i", str(film.vocals), "-ac", "1",
         "-ar", str(SPEECH_RATE), "-c:a", "pcm_s16le", str(film.speech)], check=True, timeout=1800)
     pcm, _ = sf.read(str(film.speech), dtype="int16")
-    key = digest(dict(version=VERSION, language=language, samples=len(pcm), device=values["device"],
-                      speech=sha(film.speech), moss=stamp(moss), aligner=stamp(words)))
+    identity = dict(version=VERSION, language=language, samples=len(pcm), device=values["device"],
+                    speech=sha(film.speech), moss=stamp(moss), aligner=stamp(words))
+    whole, seconds = digest(identity), len(pcm) / SPEECH_RATE
+    key = whole if seconds <= WHOLE else digest(dict(identity, sections=[SECTION, OVERLAP], speakers=speakers.VERSION))
     path = film.folder / "analysis.json"
-    if path.is_file() and read_json(path).get("key") == key:
-        return read_json(path), True
+    if path.is_file():
+        saved = read_json(path)
+        # An older result in one piece stays valid as long as its times are right. It may carry many hours of takes.
+        if saved.get("key") == key or saved.get("key") == whole and not slipped(saved["segments"]):
+            return saved, True
     print("[Movie Translator] Recognizing speech and speakers", flush=True)
-    rows, notes = transcriber(film.speech, len(pcm), cli, moss, values["device"], film.folder / "transcription.log")
-    print("[Movie Translator] Measuring word times", flush=True)
-    problems = notes + (aligner(film.speech, rows, words, language, values["device"]) if rows else [])
+    if seconds <= WHOLE:
+        rows, notes = transcriber(film.speech, len(pcm), cli, moss, values["device"], film.folder / "transcription.log")
+        print("[Movie Translator] Measuring word times", flush=True)
+        problems = notes + (aligner(film.speech, rows, words, language, values["device"]) if rows else [])
+    else:
+        rows, problems = recognize_sections(film, seconds, language, dict(transcriber=transcriber, aligner=aligner, cli=cli, moss=moss,
+                                                                          words=words, device=values["device"]), printer)
+    problems += [f"Minute {int(t // 60)} to {int((t + WINDOW) // 60)}: only {share:.0%} of the words were found in place, please check"
+                 for t, share in slipped(rows)]
     result = dict(schema="movie-translator/analysis/1", key=key, language=language, segments=rows, problems=problems)
     write_json(path, result)
     return result, False

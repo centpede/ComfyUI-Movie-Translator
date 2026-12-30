@@ -45,6 +45,12 @@ Give a film clip a German voice track, fully local. Every line is translated, sp
 | 09 · Review | Prepare listening files and list doubtful lines. |
 | 10 · Video | Replace only the spoken lines. The picture is copied without re-encoding. |
 
+Both optional stops use the same page:
+
+![The page for voices and texts. On the left the list of people, on the right voice samples of the chosen person with pictures.](docs/images/voices.webp)
+
+<sub>Film in the picture: House on Haunted Hill, 1959. More about this page in [Controls](docs/USAGE.md#voices-speakers-and-texts).</sub>
+
 ## Requirements and limits
 
 A graphics card with 12 GB of memory is the reference: Windows 11, NVIDIA RTX 4000 Ada Generation Laptop GPU, 64 GB RAM. Other systems have not been verified.

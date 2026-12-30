@@ -56,6 +56,12 @@ Benötigt werden ComfyUI mit NVIDIA-Grafikkarte, [FFmpeg](https://ffmpeg.org/dow
 
 Zwei Halte mit derselben Seite: **05** zeigt den erkannten Originaltext, **07** die Übersetzung. Links steht die Liste der Personen, rechts nur die gewählte Person.
 
+![Der Reiter Stimme. Links die Liste der Personen, rechts die Stimmproben der gewählten Person mit Bild, Text und Abspielknopf.](images/voices.webp)
+
+![Der Reiter Sätze. Jeder Satz zeigt sein Bild, den deutschen Text, den Originaltext, die Zeit und einen Knopf zum Ändern des Textes.](images/lines.webp)
+
+<sub>Film in den Bildern: House on Haunted Hill (Das Haus auf dem Geisterhügel), 1959.</sub>
+
 - *Stimme*: Proben anhören und ankreuzen. Ein Häkchen gilt sofort und bestimmt nur den Klang. Ohne eigene Auswahl bleibt die automatische Probe.
 - *Sätze*: Sätze anklicken und einer anderen Person geben, oder den Text ändern. Das ändert keine Stimmprobe.
 - Ein geänderter Originaltext wird neu übersetzt, alle anderen Sätze bleiben. Deutsche Texte, die von Hand geändert wurden, werden nie überschrieben. **07** weist dann darauf hin.

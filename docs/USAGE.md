@@ -43,6 +43,14 @@ Two optional stops use the same page. **05** stops once per film, before the tra
 
 The list on the left shows all people, the right side only the one you have chosen. Every change is stored at once. *Undo* takes back the last steps.
 
+![The tab for voices. On the left the list of people, on the right voice samples of the chosen person with a picture, the text and a play button.](images/voices.webp)
+
+![The tab for lines. Every line shows its picture, the German text, the original text, the time and a button to edit the text.](images/lines.webp)
+
+<sub>Film in the pictures: House on Haunted Hill, 1959.</sub>
+
+The page follows the language of the browser, German or English. The pictures show it in German.
+
 - *Voice*: every person speaks with 6 to 10 seconds of original sound. Listen and tick what you like, up to 12 seconds. Lines you do not tick are spoken as usual. Without a choice the sample is automatic.
 - *Lines*: click lines to give them to another person, hold Shift for several. *Merge* joins two numbers of the same person. Neither changes the voice of the person who receives them.
 - *Edit text* in **05** corrects what was recognized. Only this line is translated again. If its German text was written by hand, it stays, and **07** marks the line.

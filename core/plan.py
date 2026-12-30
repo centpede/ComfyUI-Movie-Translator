@@ -42,7 +42,65 @@ def set_line(line, german=None, speaker=None):
         line.update(changed)
         if line["status"] == "approved":
             line.update(status="open", approved=None)
+    if "german" in changed:
+        line.pop("stale", None)
     return bool(changed)
+
+
+def move_lines(plan, ids, speaker):
+    """Give lines to another person on the voice page. This overrules what corrections said until then."""
+    for line in plan["lines"]:
+        if line["id"] in ids and line["speaker"] != speaker:
+            before = line.setdefault("moved_from", line["speaker"])
+            set_line(line, speaker=speaker)
+            if before == speaker:
+                del line["moved_from"]
+
+
+# ---------- Texts changed on the page ----------
+# original_from and german_from hold what was there before the first change, so a line can always go back.
+# stale: the original text has changed since the translation. The old translation stays until there is a new one.
+def edit_original(line, text):
+    """Correct what was recognized. None goes back to the recognized text and its translation."""
+    first = line.get("original_from")
+    if text is None or first and text == first["original"]:
+        if not first:
+            return
+        del line["original_from"]
+        line["original"] = first["original"]
+        if line.pop("stale", False) and first["german"]:
+            return                          # not translated since, so the translation still belongs to this text
+        if not first["german"]:
+            line["stale"] = bool(line["german"])
+        elif "german_from" in line:
+            line["german_from"]["german"] = first["german"]
+        elif not line["by_hand"]:
+            set_line(line, first["german"])
+    elif text != line["original"]:
+        line.setdefault("original_from", dict(original=line["original"], german=line["german"]))
+        line["original"] = text
+        if line["german"]:
+            line["stale"] = True
+            if line["status"] == "approved" and not line["by_hand"]:
+                line.update(status="open", approved=None)
+
+
+def edit_german(line, text):
+    """Correct the translation. None goes back to the text before."""
+    first = line.get("german_from")
+    if text is None or first and text == first["german"]:
+        if first:
+            stale = line.get("stale")
+            set_line(line, first["german"])
+            line["german"] = first["german"]      # also if there was no text yet
+            line["by_hand"] = first["by_hand"]
+            del line["german_from"]
+            if stale:
+                line["stale"] = True
+    elif text != line["german"]:
+        line.setdefault("german_from", dict(german=line["german"], by_hand=line["by_hand"]))
+        set_line(line, text)
+        line["by_hand"] = True
 
 
 def _entries(text):
@@ -62,6 +120,18 @@ def apply_corrections(plan, text):
         if german and len(german) > 400:
             raise ValueError(f"corrections, row {number}: text is longer than 400 characters")
         line = index[int(parts[0])]
+        moved = line.get("moved_from")
+        if speaker and moved:
+            if speaker == moved:
+                speaker = None              # this old row was already overruled on the voice page
+            else:
+                del line["moved_from"]
+        edited = line.get("german_from")
+        if german and edited:
+            if german == edited["german"]:
+                german = None               # likewise for a text
+            else:
+                del line["german_from"]
         count += set_line(line, german, speaker)
         if german:
             line["by_hand"] = True      # never shortened or translated again automatically

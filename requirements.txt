@@ -1,5 +1,8 @@
-# Use the PyTorch build supplied by ComfyUI.
+# Use the PyTorch build and the transformers version supplied by ComfyUI. Qwen3-ASR needs transformers 5.27 or newer.
 numpy
 scipy
 soundfile
-qwen-asr
+soxr
+opencv-python-headless>=4.10
+pillow
+transformers>=5.27

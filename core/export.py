@@ -31,16 +31,31 @@ def loudness(x):
     return float(np.mean(power[power >= np.percentile(power, 95) - 20]))
 
 
-def targets(lines):
-    """Wanted level of every line from (speaker, start, voice, background). It follows the original voice, but a speaker
-    does not jump between neighboring lines, whispering stays understandable, and nobody gets lost in the background."""
-    out, floor = [], float(np.median([v for _, _, v, _ in lines])) - QUIET if lines else 0.
-    for speaker, start, voice, background in lines:
-        near = [(math.exp(-abs(t - start) / NEAR), v) for s, t, v, _ in lines if s == speaker and abs(t - start) < 3 * NEAR]
-        usual = sum(w * v for w, v in near) / sum(w for w, _ in near)
-        level = usual + EXPRESSION * (voice - usual)
+def targets(lines, raised=None):
+    """Wanted level of every line from (speaker, start, voice, background). It follows the original voice, but neither a
+    speaker nor a scene jumps from line to line, whispering stays understandable, and nobody gets lost in the background.
+    raised: how many semitones every line is above the usual pitch of its speaker, or None."""
+    out, film = [], float(np.median([v for _, _, v, _ in lines])) if lines else 0.
+    floor = film - QUIET
+    for (speaker, start, voice, background), higher in zip(lines, raised or [None] * len(lines)):
+        near = [(math.exp(-abs(t - start) / NEAR), s, v, b) for s, t, v, b in lines if abs(t - start) < 3 * NEAR]
+        everyone = sum(w * v for w, _, v, _ in near) / sum(w for w, *_ in near)
+        own = [(w, v) for w, s, v, _ in near if s == speaker]
+        # Someone with one or two lines in a scene has no usual level of their own, so the scene counts as well.
+        usual = (sum(w * v for w, v in own) + SCENE * everyone) / (sum(w for w, _ in own) + SCENE)
+        stress = max(-MAX_STRESS, min(MAX_STRESS, voice - usual))
+        level = film + SCENES * (usual - film) + EXPRESSION * stress
+        # A shout must stay a shout. It is louder and also higher, a line that is only louder may be a matter of recording.
+        # Compared with the other lines of the scene, because a shout raises its own average.
+        others = [(w, v) for w, _, v, _ in near]
+        others.remove((1., voice))
+        if others and (higher or 0) >= HIGHER:
+            calm = sum(w * v for w, v in others) / sum(w for w, _ in others)
+            level += SHOUTING * max(0., min(MAX_STRESS, voice - calm) - SHOUT)
         level += max(0., floor - level) / 2
-        out.append(max(level, min(background + CLEAR, voice + MAX_LIFT)))
+        # Music swells and fades between two lines. The whole scene is raised, not each line on its own.
+        music = max(sum(w * b for w, *_, b in near) / sum(w for w, *_ in near), background - SWELL)
+        out.append(max(level, min(music + CLEAR, level + MAX_LIFT)))
     return out
 
 
@@ -59,9 +74,12 @@ BLOCK = 30 * RATE        # a long film is mixed in pieces, so memory use stays s
 CEILING = .999           # the sum may be as loud as the original file, but never clip
 VOICE_CEILING = .84
 OVERLAP = round(.7 * RATE)      # very short lines may overlap their neighbors, more would be a mistake
-NEAR, EXPRESSION = 8., .4       # seconds that count as the same moment, and how much of a difference between lines remains
+NEAR, EXPRESSION = 8., .3       # seconds that count as the same moment, and how much of a difference between lines remains
+HIGHER, SHOUT, SHOUTING = 4., 3., .6     # a shout: semitones above the usual pitch and dB above the scene, and how much of the rest is kept in addition
+SCENE, MAX_STRESS = 2., 8.      # weight of the other voices of a scene, and dB from which a line counts as mismeasured
+SCENES = .5              # how much of the difference between loud and quiet scenes remains
 QUIET = 6.               # dB below the usual level of the film, from there on whispering is raised by half
-CLEAR, MAX_LIFT = 4., 12.       # dB above the background, and how far a line may be raised for that
+CLEAR, SWELL, MAX_LIFT = 4., 1., 8.      # dB above the background, how much less in a short swell, and how far a line may be raised
 REACH = round(.040 * RATE)      # the level is lowered this long before and after a peak, so it cannot be heard as a jump
 
 
@@ -101,7 +119,7 @@ def export(film, approved_only=False):
     if sf.info(str(film.vocals)).frames != length:
         raise ValueError("Original sound and separated voice differ in length")
     voice, mask = np.zeros(length, "float32"), np.zeros(length, "float32")
-    timeline, chosen, levels, last, fade = [], [], [], 0, round(.012 * RATE)
+    timeline, chosen, levels, raised, last, fade = [], [], [], [], 0, round(.012 * RATE)
     for s, r in zip(plan["lines"], film.analysis["segments"]):
         take = None
         if s["status"] == "approved":
@@ -120,8 +138,10 @@ def export(film, approved_only=False):
         sound, spoken = (sf.read(str(p), start=a, stop=b, dtype="float64", always_2d=True)[0].mean(axis=1) for p in (film.audio, film.vocals))
         chosen.append((s, take, path, a, b))
         levels.append((s["speaker"], r["start"], loudness(spoken), loudness(sound - spoken)))
+        height = timing.pitch(spoken, RATE)
+        raised.append(None if height is None or take.get("speaker_pitch") is None else height - take["speaker_pitch"])
         timeline.append(None)
-    for (s, take, path, a, b), target in zip(chosen, targets(levels)):
+    for (s, take, path, a, b), target in zip(chosen, targets(levels, raised)):
         y = read_mono(path, RATE).astype("float64")
         left = a + round((timing.MARGIN + take["lead"]) * RATE)
         right = left + len(y)

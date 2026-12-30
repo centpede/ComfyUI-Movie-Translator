@@ -2,7 +2,7 @@
 
 ## The film
 
-One MP4 or MOV file with one picture and one audio track. Clips are tested up to 45 minutes and accepted up to 90. Beyond 45, the speech recognition may need more than 12 GB of graphics memory and become very slow or stop. Surround sound is mixed down to stereo. Set the spoken language in **04** in English, for example `English` or `Spanish`.
+One MP4 or MOV file with one picture and one audio track. Films are tested up to 75 minutes and accepted up to 90. Beyond 25 minutes, the speech recognition works in overlapping sections and compares the voices afterwards. Surround sound is mixed down to stereo. Set the spoken language in **04** in English, for example `English` or `Spanish`.
 
 This command turns most other video files into a suitable one without touching the picture:
 
@@ -37,6 +37,24 @@ One per row: `number | German text | speaker`. The number is shown under **Trans
 
 The first row changes a text. The second keeps the text and gives line 12 to speaker S02. A dash keeps a field. Corrections are stored with the film, so you can clear the field after a run.
 
+## Voices, speakers and texts
+
+Two optional stops use the same page. **05** stops once per film, before the translation, and shows the recognized text. **07** stops after every new translation and shows the German text. The button in each step opens its page again later, also right after starting ComfyUI. It opens the film chosen in **01**.
+
+The list on the left shows all people, the right side only the one you have chosen. Every change is stored at once. *Undo* takes back the last steps.
+
+- *Voice*: every person speaks with 6 to 10 seconds of original sound. Listen and tick what you like, up to 12 seconds. Lines you do not tick are spoken as usual. Without a choice the sample is automatic.
+- *Lines*: click lines to give them to another person, hold Shift for several. *Merge* joins two numbers of the same person. Neither changes the voice of the person who receives them.
+- *Edit text* in **05** corrects what was recognized. Only this line is translated again. If its German text was written by hand, it stays, and **07** marks the line.
+- *Edit text* in **07** corrects the translation. The allowed length is an estimate from the time the line has. A text within the limits can still turn out too long when it is spoken. The report under **08** and **09** names such lines.
+- *Reset to default* affects only the chosen person: samples, assignments, and the texts of this page. The name stays.
+- The page overrules older rows in corrections. A row you change later counts again.
+- Another sample means that all lines of this person are spoken again.
+- Samples are stored as times in the film, in `voices.json`. They stay valid if the numbers of lines or people change.
+- *confirm* off: no stop. What you have changed before stays in use.
+
+The face search only compares pictures within this film. It does not know who anybody is, and often somebody can be seen who does not speak. Listen before you confirm.
+
 ## Decisions
 
 Without decisions, the best take of each line is used. To choose yourself, listen to `review/line_005.wav`. It plays the original first, then T1, T2 and so on.
@@ -47,6 +65,8 @@ Without decisions, the best take of each line is used. To choose yourself, liste
 | `3 redo1` | Record line 3 again. Use `redo2` for the next attempt. |
 | `2 original` | Keep the original sound |
 | `4 open` | Withdraw a decision |
+
+**Own recording.** To use a sound file of your own for a line, put it into the folder of the film as `own/0h40m38s.wav`, named after the time at which the line starts. It is fitted and checked like a take and always preferred, unless you approve another take. Remove the file to go back.
 
 Changing a text withdraws its approval. Remove the old decision then.
 

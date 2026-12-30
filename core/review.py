@@ -6,7 +6,7 @@ from . import timing
 from .files import RATE, read_mono, read_speech, write_mono
 from .film import SPEECH_RATE
 from .plan import load_plan
-from .voice import current, load_takes, numbered, ranked
+from .voice import fresh, load_takes, numbered, ranked
 
 
 def why_original(line, takes):
@@ -14,7 +14,7 @@ def why_original(line, takes):
         return "set to original in decisions"
     if not line["german"]:
         return "no German text"
-    mine = [t for t in takes.values() if current(line, t)]
+    mine = [t for t in takes.values() if fresh(line, t)]
     if not mine:
         return "no take was made"
     if any(t["status"] == "ready" for t in mine):

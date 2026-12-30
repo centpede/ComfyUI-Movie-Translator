@@ -1,4 +1,4 @@
-"""Write numbers the way they are spoken in German."""
+"""Write numbers and a few English words the way they are spoken in German."""
 import re
 
 _ONES = "null ein zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn".split()
@@ -57,13 +57,17 @@ _RULES = [
 ]
 
 
+# The voice model says "Gahk" for these. This spelling sounds right, checked with real takes.
+_LOANWORDS = {"Gag": "Geck", "Gags": "Gecks"}
+
+
 def spoken(text):
     """1.948, 1948, 15:30, 3,5, 3. Mai, 5 %. Names such as R2D2 stay as they are."""
     text = re.sub(r"([$€£])\s?(\d[\d.,]*\d|\d)", lambda m: m[2] + {"$": " Dollar", "€": " Euro", "£": " Pfund"}[m[1]], text)
     text = re.sub(r"(?<=\d)\s?([%€$])", lambda m: {"%": " Prozent", "€": " Euro", "$": " Dollar"}[m[1]], text)
     for pattern, how in _RULES:
         text = re.sub(pattern, how, text)
-    return text
+    return re.sub(r"\b(?:" + "|".join(_LOANWORDS) + r")\b", lambda m: _LOANWORDS[m[0]], text)
 
 
 def comparable(text):

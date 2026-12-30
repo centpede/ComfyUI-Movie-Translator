@@ -1,8 +1,8 @@
 {
   "id": "7d1f7d0c-52a1-4c7e-9a55-6a0b0f1c2e10",
   "revision": 0,
-  "last_node_id": 15,
-  "last_link_id": 14,
+  "last_node_id": 19,
+  "last_link_id": 18,
   "nodes": [
     {
       "id": 1,
@@ -240,6 +240,59 @@
       "title": "04 · Recognize speech and speakers"
     },
     {
+      "id": 18,
+      "type": "MovieTranslatorOriginal",
+      "pos": [
+        1380,
+        80
+      ],
+      "size": [
+        360,
+        130
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MovieTranslatorOriginal"
+      },
+      "inputs": [
+        {
+          "name": "analysis",
+          "type": "MOVIE_TRANSLATOR_ANALYSIS",
+          "link": 6
+        },
+        {
+          "name": "confirm",
+          "type": "BOOLEAN",
+          "link": null,
+          "widget": {
+            "name": "confirm"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "analysis",
+          "type": "MOVIE_TRANSLATOR_ANALYSIS",
+          "links": [
+            17
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            18
+          ]
+        }
+      ],
+      "widgets_values": [
+        true
+      ],
+      "title": "05 · Check voices and original text"
+    },
+    {
       "id": 6,
       "type": "MovieTranslatorTranslate",
       "pos": [
@@ -251,7 +304,7 @@
         520
       ],
       "flags": {},
-      "order": 5,
+      "order": 6,
       "mode": 0,
       "properties": {
         "Node name for S&R": "MovieTranslatorTranslate"
@@ -260,7 +313,7 @@
         {
           "name": "analysis",
           "type": "MOVIE_TRANSLATOR_ANALYSIS",
-          "link": 6
+          "link": 17
         },
         {
           "name": "translate",
@@ -326,13 +379,66 @@
         "",
         ""
       ],
-      "title": "05 · Translate"
+      "title": "06 · Translate"
+    },
+    {
+      "id": 16,
+      "type": "MovieTranslatorVoices",
+      "pos": [
+        500,
+        520
+      ],
+      "size": [
+        340,
+        130
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MovieTranslatorVoices"
+      },
+      "inputs": [
+        {
+          "name": "plan",
+          "type": "MOVIE_TRANSLATOR_PLAN",
+          "link": 7
+        },
+        {
+          "name": "confirm",
+          "type": "BOOLEAN",
+          "link": null,
+          "widget": {
+            "name": "confirm"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "plan",
+          "type": "MOVIE_TRANSLATOR_PLAN",
+          "links": [
+            15
+          ]
+        },
+        {
+          "name": "report",
+          "type": "STRING",
+          "links": [
+            16
+          ]
+        }
+      ],
+      "widgets_values": [
+        true
+      ],
+      "title": "07 · Check translation and voices"
     },
     {
       "id": 7,
       "type": "MovieTranslatorSpeak",
       "pos": [
-        500,
+        860,
         520
       ],
       "size": [
@@ -340,7 +446,7 @@
         130
       ],
       "flags": {},
-      "order": 6,
+      "order": 8,
       "mode": 0,
       "properties": {
         "Node name for S&R": "MovieTranslatorSpeak"
@@ -349,7 +455,7 @@
         {
           "name": "plan",
           "type": "MOVIE_TRANSLATOR_PLAN",
-          "link": 7
+          "link": 15
         },
         {
           "name": "takes_per_line",
@@ -388,13 +494,13 @@
         2,
         42
       ],
-      "title": "06 · Speak with the original voices"
+      "title": "08 · Speak with the original voices"
     },
     {
       "id": 8,
       "type": "MovieTranslatorReview",
       "pos": [
-        860,
+        1220,
         520
       ],
       "size": [
@@ -402,7 +508,7 @@
         80
       ],
       "flags": {},
-      "order": 7,
+      "order": 9,
       "mode": 0,
       "properties": {
         "Node name for S&R": "MovieTranslatorReview"
@@ -431,13 +537,13 @@
         }
       ],
       "widgets_values": [],
-      "title": "07 · Review"
+      "title": "09 · Review"
     },
     {
       "id": 9,
       "type": "MovieTranslatorExport",
       "pos": [
-        1200,
+        1560,
         520
       ],
       "size": [
@@ -445,7 +551,7 @@
         520
       ],
       "flags": {},
-      "order": 8,
+      "order": 10,
       "mode": 0,
       "properties": {
         "Node name for S&R": "MovieTranslatorExport"
@@ -482,13 +588,13 @@
       "widgets_values": [
         false
       ],
-      "title": "08 · Finished video"
+      "title": "10 · Finished video"
     },
     {
       "id": 10,
       "type": "PreviewAny",
       "pos": [
-        1380,
+        1760,
         80
       ],
       "size": [
@@ -496,7 +602,7 @@
         360
       ],
       "flags": {},
-      "order": 9,
+      "order": 11,
       "mode": 0,
       "properties": {
         "Node name for S&R": "PreviewAny"
@@ -530,7 +636,7 @@
         230
       ],
       "flags": {},
-      "order": 10,
+      "order": 12,
       "mode": 0,
       "properties": {
         "Node name for S&R": "PreviewAny"
@@ -553,7 +659,41 @@
       "title": "Translation"
     },
     {
-      "id": 12,
+      "id": 19,
+      "type": "PreviewAny",
+      "pos": [
+        1380,
+        260
+      ],
+      "size": [
+        360,
+        180
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 18
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [],
+      "title": "Your changes before the translation"
+    },
+    {
+      "id": 17,
       "type": "PreviewAny",
       "pos": [
         500,
@@ -564,7 +704,41 @@
         340
       ],
       "flags": {},
-      "order": 11,
+      "order": 14,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "PreviewAny"
+      },
+      "inputs": [
+        {
+          "name": "source",
+          "type": "*",
+          "link": 16
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "widgets_values": [],
+      "title": "Your changes after the translation"
+    },
+    {
+      "id": 12,
+      "type": "PreviewAny",
+      "pos": [
+        860,
+        700
+      ],
+      "size": [
+        320,
+        340
+      ],
+      "flags": {},
+      "order": 15,
       "mode": 0,
       "properties": {
         "Node name for S&R": "PreviewAny"
@@ -590,7 +764,7 @@
       "id": 13,
       "type": "PreviewAny",
       "pos": [
-        860,
+        1220,
         650
       ],
       "size": [
@@ -598,7 +772,7 @@
         390
       ],
       "flags": {},
-      "order": 12,
+      "order": 16,
       "mode": 0,
       "properties": {
         "Node name for S&R": "PreviewAny"
@@ -624,7 +798,7 @@
       "id": 14,
       "type": "PreviewAny",
       "pos": [
-        1200,
+        1560,
         1080
       ],
       "size": [
@@ -632,7 +806,7 @@
         230
       ],
       "flags": {},
-      "order": 13,
+      "order": 17,
       "mode": 0,
       "properties": {
         "Node name for S&R": "PreviewAny"
@@ -662,17 +836,17 @@
         1080
       ],
       "size": [
-        660,
+        1020,
         230
       ],
       "flags": {},
-      "order": 14,
+      "order": 18,
       "mode": 0,
       "properties": {},
       "inputs": [],
       "outputs": [],
       "widgets_values": [
-        "## How to use\n\n1. Choose an MP4 or MOV clip in **01** (tested up to 45 minutes, one audio track) and set its language in **04**.\n2. Start Ollama and click **Run**.\n3. Watch the video in **08**. **What needs attention** lists only doubtful lines.\n\n**Fix a line** in *corrections*, one per row, then run again. Only this line is spoken again:\n\n`5 | Dürfen wir uns kurz vorstellen?`\n\n**Choose a take** in *decisions*: `4 T2` · new takes: `3 redo1` · keep the original sound: `2 original`\n\nFor another film, clear *style*, *corrections* and *decisions*."
+        "## How to use\n\n1. Choose an MP4 or MOV clip in **01** (tested up to 75 minutes, one audio track) and set its language in **04**.\n2. Start Ollama and click **Run**.\n3. **05** stops before the translation: voices, speakers and the recognized text. **07** stops after it: German text, speakers and voices. Click *Save and continue* on the page. Switch *confirm* off in either step for a run without this stop.\n4. Watch the video in **10**. **What needs attention** lists only doubtful lines.\n\n**Fix a line** in *corrections*, one per row, then run again. Only this line is spoken again:\n\n`5 | Dürfen wir uns kurz vorstellen?`\n\n**Choose a take** in *decisions*: `4 T2` · new takes: `3 redo1` · keep the original sound: `2 original`\n\nFor another film, clear *style*, *corrections* and *decisions*."
       ],
       "title": "How to use"
     }
@@ -722,7 +896,7 @@
       6,
       5,
       0,
-      6,
+      18,
       0,
       "MOVIE_TRANSLATOR_ANALYSIS"
     ],
@@ -730,7 +904,7 @@
       7,
       6,
       0,
-      7,
+      16,
       0,
       "MOVIE_TRANSLATOR_PLAN"
     ],
@@ -787,6 +961,38 @@
       9,
       1,
       14,
+      0,
+      "STRING"
+    ],
+    [
+      15,
+      16,
+      0,
+      7,
+      0,
+      "MOVIE_TRANSLATOR_PLAN"
+    ],
+    [
+      16,
+      16,
+      1,
+      17,
+      0,
+      "STRING"
+    ],
+    [
+      17,
+      18,
+      0,
+      6,
+      0,
+      "MOVIE_TRANSLATOR_ANALYSIS"
+    ],
+    [
+      18,
+      18,
+      1,
+      19,
       0,
       "STRING"
     ]

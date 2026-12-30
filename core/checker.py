@@ -6,7 +6,10 @@ import unicodedata
 
 import numpy as np
 import soundfile as sf
+import soxr
 
+from . import config
+from .film import SPEECH_RATE
 from .numbers import comparable
 
 TAILS = (.9, 1.2)        # seconds at the end that are heard separately, because ASR likes to guess cut-off last words
@@ -70,20 +73,22 @@ def judge(expected, heard, tails, seconds):
 
 
 class Checker:
-    """Local Qwen3-ASR. The expected text is never shown to the model."""
+    """Local Qwen3-ASR, loaded with transformers. The expected text is never shown to the model."""
 
     def __init__(self, model, device):
-        self.path, self.gpu, self.model = model, device == "cuda", None
+        self.path, self.gpu, self.model, self.processor = model, device == "cuda", None, None
 
     def __enter__(self):
         import torch
-        from qwen_asr import Qwen3ASRModel
-        self.model = Qwen3ASRModel.from_pretrained(str(self.path), dtype=torch.bfloat16 if self.gpu else torch.float32,
-            device_map="cuda:0" if self.gpu else "cpu", max_inference_batch_size=1, max_new_tokens=128, local_files_only=True)
+        from transformers import AutoProcessor, Qwen3ASRForConditionalGeneration
+        config.native_model("checker_model", self.path)
+        self.processor = AutoProcessor.from_pretrained(str(self.path), local_files_only=True)
+        self.model = Qwen3ASRForConditionalGeneration.from_pretrained(str(self.path), dtype=torch.bfloat16 if self.gpu else torch.float32,
+            local_files_only=True).to("cuda:0" if self.gpu else "cpu").eval()
         return self
 
     def __exit__(self, *_):
-        self.model = None
+        self.model = self.processor = None
         gc.collect()
         if self.gpu:
             import torch
@@ -91,8 +96,14 @@ class Checker:
 
     def _hear(self, x, rate):
         import torch
+        if rate != SPEECH_RATE:
+            # The judging limits were calibrated with this resampler. Another one changes what is heard in unclear takes.
+            x = soxr.resample(x, rate, SPEECH_RATE, quality="HQ")
+        x = (x / max(1., float(np.abs(x).max(initial=0.)))).astype(np.float32)
+        inputs = self.processor.apply_transcription_request(audio=x, language="German").to(self.model.device, self.model.dtype)
         with torch.inference_mode():
-            return self.model.transcribe(audio=(x, rate), language="German", context=None, return_time_stamps=False)[0].text
+            tokens = self.model.generate(**inputs, max_new_tokens=128, do_sample=False)
+        return self.processor.batch_decode(tokens[:, inputs["input_ids"].shape[1]:], skip_special_tokens=True)[0].strip()
 
     def __call__(self, path, expected):
         """What was heard, and what was heard in the last moments alone."""

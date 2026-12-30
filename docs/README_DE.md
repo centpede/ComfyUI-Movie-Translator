@@ -1,6 +1,6 @@
 # Movie Translator für ComfyUI
 
-**Version 1.3.0 · Synchronisiert Filme auf Deutsch · Sechs Nodes · GPL-3.0-only** · [English](../README.md)
+**Version 1.5.3 · Synchronisiert Filme auf Deutsch · Acht Nodes · GPL-3.0-only** · [English](../README.md)
 
 Der Workflow gibt einem Filmausschnitt eine deutsche Tonspur, vollständig auf dem eigenen Rechner. Jeder Satz wird übersetzt, mit der geklonten Stimme der Originalfigur gesprochen und passend zur Mundbewegung eingesetzt. Musik, Geräusche und Bild bleiben unverändert.
 
@@ -47,13 +47,27 @@ Benötigt werden ComfyUI mit NVIDIA-Grafikkarte, [FFmpeg](https://ffmpeg.org/dow
 1. [Movie_Translator.json](../workflows/Movie_Translator.json) auf die Arbeitsfläche ziehen.
 2. Unter **01** einen Ausschnitt wählen und unter **04** die Sprache des Films auf Englisch eintragen, etwa `English`.
 3. Ollama starten und auf **Run** klicken.
-4. Das Ergebnis unter **08** ansehen. Die Datei liegt auch in `output/MovieTranslator/<Film>/`.
+4. Schritt **05** hält vor der Übersetzung an, Schritt **07** danach. Stimmen, Zuordnung und Texte prüfen, dann auf *Speichern und weiter*. Beide Halte sind freiwillig: *confirm* aus heißt kein Halt.
+5. Das Ergebnis unter **10** ansehen. Die Datei liegt auch in `output/MovieTranslator/<Film>/`.
 
-![Der Workflow mit acht nummerierten Schritten von der Filmauswahl bis zum fertigen Video.](images/workflow.webp)
+![Der Workflow mit den nummerierten Schritten von der Filmauswahl bis zum fertigen Video.](images/workflow.webp)
+
+## Stimmen und Texte prüfen
+
+Zwei Halte mit derselben Seite: **05** zeigt den erkannten Originaltext, **07** die Übersetzung. Links steht die Liste der Personen, rechts nur die gewählte Person.
+
+- *Stimme*: Proben anhören und ankreuzen. Ein Häkchen gilt sofort und bestimmt nur den Klang. Ohne eigene Auswahl bleibt die automatische Probe.
+- *Sätze*: Sätze anklicken und einer anderen Person geben, oder den Text ändern. Das ändert keine Stimmprobe.
+- Ein geänderter Originaltext wird neu übersetzt, alle anderen Sätze bleiben. Deutsche Texte, die von Hand geändert wurden, werden nie überschrieben. **07** weist dann darauf hin.
+- Deutsche Texte haben eine Mindest- und eine Höchstlänge, geschätzt aus der verfügbaren Sprechzeit.
+- *Zurücksetzen* gilt nur für die gewählte Person: Proben, Zuordnungen und die Texte dieser Seite.
+- **05** hält einmal je Film, **07** nach jeder neuen Übersetzung.
+
+Für die Bilder werden OpenCV und zwei kleine [Modelle](MODELS.md) gebraucht. Ohne sie zeigt die Seite nur Szenenbilder.
 
 ## Nachbessern
 
-Alle Eingaben stehen unter **05**. Eine Zeile je Satz, danach erneut **Run**.
+Alle Eingaben stehen unter **06**. Eine Zeile je Satz, danach erneut **Run**.
 
 | Feld | Beispiel | Wirkung |
 | --- | --- | --- |
@@ -67,15 +81,18 @@ Alle Eingaben stehen unter **05**. Eine Zeile je Satz, danach erneut **Run**.
 
 Korrekturen werden beim Film gespeichert, das Feld kann danach geleert werden. Für einen anderen Film `style`, `corrections` und `decisions` leeren.
 
+Eine eigene Aufnahme ersetzt einen Satz, wenn sie im Ordner des Films unter `own` liegt und nach der Filmzeit des Satzes heißt, etwa `own/0h40m38s.wav`.
+
 Im Ordner `review` liegt je Satz eine Hördatei: zuerst das Original, dann T1, T2 und so weiter.
 
 ## Grenzen
 
-- Ausschnitte bis **45 Minuten** sind getestet, MP4 oder MOV, eine Tonspur. Bis 90 Minuten werden angenommen, sind aber ungetestet. Mehrkanalton wird auf Stereo gemischt. Ein Ausschnitt von 45 Minuten mit 613 Sätzen dauerte auf dem unten genannten System rund vier Stunden, bei einer Aufnahme je Satz.
+- Filme bis **75 Minuten** sind getestet, MP4 oder MOV, eine Tonspur. Bis 90 Minuten werden angenommen, sind aber ungetestet. Mehrkanalton wird auf Stereo gemischt. Ein Ausschnitt von 45 Minuten mit 613 Sätzen dauerte auf dem unten genannten System rund vier Stunden, bei einer Aufnahme je Satz.
 - Lange Ausschnitte brauchen Zeit: auf der unten genannten Grafikkarte rund 10 Sekunden je Aufnahme, bei zwei Aufnahmen je Satz. Ein abgebrochener Lauf macht mit **Run** dort weiter, wo er stand.
 - Zielsprache **Deutsch**
 - Die Zeit richtet sich nach dem Mund, die Lippen formen aber weiterhin die Originallaute.
 - Figuren mit weniger als 0,4 Sekunden sauberer Sprache behalten den Originalton. Gleichzeitiges Sprechen wird nicht getrennt.
+- Akzent und Stimmung einer Stimmprobe können sich auf die deutsche Stimme übertragen. Eine andere Probe unter **05** oder **07** hilft.
 - Übersetzung, Figurenerkennung und Gefühl können danebenliegen. Vor der Weitergabe bitte ansehen.
 
 Entwickelt unter Windows 11 mit NVIDIA RTX 4000 Ada Generation Laptop GPU (12 GB) und 64 GB RAM. Andere Systeme sind nicht geprüft.

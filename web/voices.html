@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Movie Translator</title>
+<style>
+*{box-sizing:border-box;min-width:0}
+:root{color-scheme:dark}
+html,body{height:100%}
+body{margin:0;background:#1b1a1d;color:#f1eee9;font:16px/1.45 "Segoe UI",system-ui,sans-serif;display:grid;grid-template:minmax(0,1fr) auto/272px minmax(0,1fr);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:1px solid #6d6872;border-radius:4px;min-height:44px;padding:6px 14px;cursor:pointer}
+button:hover:not(:disabled){border-color:#f1eee9}button:disabled{opacity:.42;cursor:default}
+:focus-visible{outline:3px solid #f0a59a;outline-offset:-3px}
+small,.q{color:#bdb7b1;font-size:14px}p{margin:0}
+/* Personen */
+nav{overflow-y:auto;background:#141316;padding:8px}
+nav h2{font-size:18px;margin:6px 7px 2px}nav p{margin:0 7px 10px}
+nav button{display:grid;grid-template-columns:52px minmax(0,1fr);gap:2px 12px;width:100%;text-align:left;border:0;border-radius:6px;padding:7px;align-items:center}
+nav button:hover{background:#232126}nav button[aria-current=true]{background:#3a363e}
+nav b{font-weight:600;display:block;line-height:1.25;overflow-wrap:anywhere}
+.f{width:52px;aspect-ratio:1;object-fit:cover;border-radius:4px;display:grid;place-items:center;background:#35323a;color:#cfcac4;font-size:15px;font-weight:600}
+nav small{display:block;line-height:1.3}nav .my{color:#ffa79c}
+/* gewählte Person */
+main{display:grid;grid-template-rows:auto auto minmax(0,1fr);overflow:hidden}
+.top{display:grid;grid-template-columns:132px minmax(0,1fr);gap:20px;padding:18px 24px 14px}
+.top .f{width:132px;font-size:32px}
+.nm{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.nm h1{font-size:28px;margin:0;line-height:1}.nm input{flex:1 1 180px;max-width:340px;background:#121113;border:1px solid #6d6872;border-radius:4px;min-height:44px;padding:6px 12px;font-size:18px}
+.th{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;align-items:center}.th button{padding:0;border:2px solid transparent;border-radius:4px;overflow:hidden;width:46px;min-height:46px}.th button[aria-pressed=true]{border-color:#f1eee9}.th img{width:100%;display:block}
+.th span{flex:1}
+.hint{padding:8px 24px;background:#33292b;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+[role=tablist]{display:flex;gap:4px;padding:0 24px;border-bottom:1px solid #57525c}
+[role=tab]{border:0;border-bottom:3px solid transparent;border-radius:0;padding:6px 16px;color:#bdb7b1}[role=tab][aria-selected=true]{color:#f1eee9;border-color:#e2574c;font-weight:600}
+.pane{display:grid;grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;padding:10px 24px;min-height:66px;border-bottom:1px solid #35323a}.bar .g{flex:1 1 230px}
+.list{overflow-y:auto;padding:0 24px 20px}
+ul{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:44px 112px minmax(0,1fr) auto;gap:12px;align-items:center;padding:7px 6px;border-bottom:1px solid #35323a}
+li p{line-height:1.3}li label{cursor:pointer;display:block;padding:4px 0}
+li input{width:24px;height:24px;margin:10px;accent-color:#e2574c}
+li.on{background:#352629}
+.ln li{cursor:pointer;grid-template-columns:112px minmax(0,1fr) auto}.ln li.on{background:#27384a;box-shadow:inset 0 0 0 2px #7db4e6}
+.im{position:relative}.im img{width:100%;display:block}.im i{position:absolute;border:2px solid #ff6f61}
+.pl{padding:0;width:44px;border-radius:50%;display:grid;place-items:center}.pl svg{width:15px;fill:currentColor}.pl.on{background:#f1eee9;color:#1b1a1d}
+.who{display:flex;flex-wrap:wrap;gap:6px}.who button{display:flex;gap:8px;align-items:center;padding:3px 12px 3px 3px;border-color:#7db4e6}.who .f{width:36px;font-size:13px}
+.pick{background:#27384a;padding:10px 24px;display:grid;gap:8px}
+input[type=search],select{background:#121113;border:1px solid #6d6872;border-radius:4px;min-height:44px;padding:6px 10px}
+.none{padding:26px 6px;color:#cfcac4;max-width:60ch}
+.more{margin:14px 0}
+footer{grid-column:1/-1;background:#f1eee9;color:#1b1a1d;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 20px}
+footer span{flex:1 1 260px}footer button{border-color:#1b1a1d}footer button:hover:not(:disabled){border-color:#1b1a1d;background:#dcd6cd}footer .go{background:#1b1a1d;color:#f1eee9}footer .go:hover{background:#3a363e!important}
+.de{display:flex;gap:4px 10px;align-items:center;flex-wrap:wrap}.de p{color:#f1eee9}.de button{min-height:32px;padding:2px 10px;font-size:14px}
+.ln li .en{color:#bdb7b1;font-size:14px}.new{color:#9fd3a8}
+.ed{cursor:auto;display:grid;gap:8px;padding:4px 0}.ed textarea{width:100%;font:inherit;color:inherit;background:#121113;border:1px solid #6d6872;border-radius:4px;padding:8px 10px;resize:vertical;min-height:66px}
+.ed div{display:flex;flex-wrap:wrap;gap:8px}.ed .bad{color:#ff6b5e;font-weight:700}.ed textarea[aria-invalid=true]{border-color:#ff6b5e}.ed .ok{background:#f1eee9;color:#1b1a1d}
+main[inert]{opacity:.6}footer .bad{color:#b3261e;font-weight:600}
+[hidden]{display:none!important}
+@media(max-width:820px){body{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr)}nav h2,nav p{display:none}nav{display:flex;overflow-x:auto;gap:4px;padding:6px}nav button{flex:none;width:auto;max-width:190px;grid-template-columns:40px auto;padding:5px 10px 5px 5px}nav .f{width:40px}nav small.c{display:none}
+ .top{grid-template-columns:72px minmax(0,1fr);gap:12px;padding:12px 14px 8px}.top .f{width:72px}.th button{width:44px;min-height:44px}.bar,.list,.pick,.hint{padding-left:14px;padding-right:14px}[role=tablist]{padding:0 14px}
+ li{grid-template-columns:44px minmax(0,1fr) auto;gap:10px}li .im{grid-column:2;grid-row:2;max-width:150px}.ln li{grid-template-columns:84px minmax(0,1fr) auto}.ln li .im{grid-column:1;grid-row:1}}
+</style></head><body>
+<nav id="nav"></nav><main id="main"></main>
+<footer><span id="msg" role="status"></span><button id="undo" disabled></button><button id="shut"></button><button id="next" class="go" disabled></button></footer>
+<script>{
+const STEP=new URLSearchParams(location.search).get('step')==='original'?'original':'german',ORIG=STEP==='original';
+const de=(navigator.language||'').toLowerCase().startsWith('de');
+const n=(k,a,b)=>k+' '+(k===1?a:b);
+const T=de?{
+ head:ORIG?'Originaltext prüfen':'Übersetzung prüfen',sub:ORIG?'Halt 1 von 2, vor der Übersetzung':'Halt 2 von 2, vor dem Sprechen',people:'Personen',
+ lines:k=>n(k,'Satz','Sätze'),mine:'Stimme selbst gewählt',auto:'Stimme automatisch',fresh:'Neue Person',nameless:'Ohne Namen',
+ picked:(t,w)=>`<b>Selbst gewählt:</b> ${t} s, ${w}`,few:'etwas kurz',many:'mehr als nötig',good:'gute Länge',usual:t=>`<b>Automatische Auswahl:</b> ${t} s`,none:'<b>Keine saubere Probe.</b> Der Originalton bleibt.',
+ tickhint:'Ein Häkchen gilt sofort. Es bestimmt nur den Klang der Stimme.',hear:'Auswahl anhören',hidden:'im Bild nicht erkannt',high:'auffallend hohe Stimme',from:s=>'umgehängt von '+s,
+ rest:k=>(k===1?'1 umgehängter Satz ist':k+' umgehängte Sätze sind')+' nicht als Probe gedacht. Trotzdem zeigen',less:'Umgehängte Sätze ausblenden',play:'Anhören',
+ marked:k=>`<b>${n(k,'Satz','Sätze')} markiert.</b> Wer spricht das wirklich?`,unmark:'Markierung aufheben',wrong:'Falsche Person? Satz anklicken und zuordnen.',
+ wronghint:'Mit Umschalt mehrere auf einmal. Den Text änderst du mit „Text ändern“.'+(ORIG?' Geänderte Sätze werden neu übersetzt.':''),filter:'Sätze filtern',all:k=>`Alle ${T.lines(k)}`,other:k=>`Im Bild jemand anderes (${k})`,movedto:k=>`Hierher umgehängt (${k})`,retold:k=>`Text geändert (${k})`,old:k=>`Übersetzung prüfen (${k})`,
+ search:'Text oder Zeit',nothing:'Hier gibt es keine passenden Sätze.',edit:'Text ändern',was:t=>'Text geändert, vorher: '+t,rather:s=>'im Bild eher '+s,stale:ORIG?'wird neu übersetzt':'Originaltext wurde geändert, bitte Übersetzung prüfen',
+ byhand:'deutscher Text ist von Hand geändert und bleibt',short:'zu kurz',long:'zu lang',tight:'könnte knapp werden',chars:k=>k+' Zeichen',allowed:(a,b)=>`erlaubt ${a} bis ${b}`,area:ORIG?'Originaltext':'Deutscher Text',store:'Text speichern',drop:'Abbrechen',first:'Ursprünglicher Text',
+ stop:(i,w)=>`Der Text von Satz ${i} ist ${w}. Bitte anpassen oder abbrechen.`,back:i=>`Satz ${i} hat wieder den ursprünglichen Text.`,stored:i=>`Text von Satz ${i} geändert.`,
+ name:'Name oder Rolle, z. B. die Hausherrin',nameL:'Name oder Rolle',pic:'Bild',nopic:'Kein sicheres Bild gefunden',join:'Mit anderer Person zusammenlegen',reset:'Zurücksetzen',resetT:'Setzt nur diese Person zurück: Proben, Zuordnungen und Texte auf dieser Seite',
+ joinask:s=>`<b>${s} ist dieselbe Person wie:</b>`,twin:s=>`Gleiches Gesicht wie ${s}.`,merge:'Zusammenlegen',voice:'Stimme',talk:k=>`Sätze (${k})`,
+ lost:s=>` Darunter war eine angehakte Probe von ${s}, sie zählt dort nicht mehr.`,merged:(a,b)=>`${a} gehört jetzt zu ${b}.`,given:(k,s)=>`${n(k,'Satz','Sätze')} an ${s} gegeben.`,resetdone:s=>`${s} ist zurückgesetzt: Proben, Zuordnungen und Texte. Der Name bleibt.`,
+ one:'Eine Probe braucht jede Stimme. Hak einfach die andere an.',autoagain:s=>`${s} nutzt wieder die automatische Auswahl.`,changed:s=>`Stimme von ${s} geändert.`,out:(l,m)=>` Dafür abgewählt: ${l}, denn mehr als ${m} Sekunden sind nicht möglich.`,
+ undo:'Rückgängig',undone:t=>'Rückgängig gemacht: '+t,shut:'Schließen',next:'Speichern und weiter',nothingyet:'Alles steht auf automatisch.',
+ total:(v,m,x)=>[v&&n(v,'Stimme selbst gewählt','Stimmen selbst gewählt'),m&&n(m,'Satz umgehängt','Sätze umgehängt'),x&&n(x,'Text geändert','Texte geändert')].filter(Boolean).join(', '),
+ noface:'Gesichter wurden nicht gesucht, deshalb gibt es hier nur Szenenbilder.',busy:'ComfyUI arbeitet noch.',outdated:'Der Film wurde inzwischen an anderer Stelle geändert. Bitte die Seite schließen und neu öffnen.',fail:m=>'Noch nicht gespeichert: '+m,nosound:'Der Ton konnte nicht abgespielt werden.',load:m=>'Die Seite konnte nicht geladen werden: '+m,gone:'keine Verbindung zu ComfyUI.'
+}:{
+ head:ORIG?'Check the original text':'Check the translation',sub:ORIG?'Stop 1 of 2, before the translation':'Stop 2 of 2, before speaking',people:'People',
+ lines:k=>n(k,'line','lines'),mine:'Voice chosen by you',auto:'Automatic voice',fresh:'New person',nameless:'No name',
+ picked:(t,w)=>`<b>Chosen by you:</b> ${t} s, ${w}`,few:'a little short',many:'more than needed',good:'good length',usual:t=>`<b>Automatic choice:</b> ${t} s`,none:'<b>No clean sample.</b> The original sound stays.',
+ tickhint:'A tick counts at once. It only shapes the sound of the voice.',hear:'Play selection',hidden:'not found in the picture',high:'unusually high voice',from:s=>'moved here from '+s,
+ rest:k=>`${n(k,'moved line is','moved lines are')} not meant as a sample. Show anyway`,less:'Hide moved lines',play:'Play',
+ marked:k=>`<b>${n(k,'line','lines')} selected.</b> Who is really speaking?`,unmark:'Clear selection',wrong:'Wrong person? Click a line and assign it.',
+ wronghint:'Hold Shift for several at once. Use “Edit text” to change the text.'+(ORIG?' Changed lines are translated again.':''),filter:'Filter lines',all:k=>`All ${T.lines(k)}`,other:k=>`Somebody else in the picture (${k})`,movedto:k=>`Moved here (${k})`,retold:k=>`Text changed (${k})`,old:k=>`Check translation (${k})`,
+ search:'Text or time',nothing:'No matching lines here.',edit:'Edit text',was:t=>'Text changed, before: '+t,rather:s=>'picture rather shows '+s,stale:ORIG?'will be translated again':'original text was changed, please check the translation',
+ byhand:'German text was changed by hand and stays',short:'too short',long:'too long',tight:'might be tight',chars:k=>k+' characters',allowed:(a,b)=>`allowed ${a} to ${b}`,area:ORIG?'Original text':'German text',store:'Save text',drop:'Cancel',first:'First text',
+ stop:(i,w)=>`The text of line ${i} is ${w}. Please adjust it or cancel.`,back:i=>`Line ${i} has its first text again.`,stored:i=>`Text of line ${i} changed.`,
+ name:'Name or role, e.g. the landlady',nameL:'Name or role',pic:'Picture',nopic:'No reliable picture found',join:'Merge with another person',reset:'Reset to default',resetT:'Resets only this person: samples, assignments and texts on this page',
+ joinask:s=>`<b>${s} is the same person as:</b>`,twin:s=>`Same face as ${s}.`,merge:'Merge',voice:'Voice',talk:k=>`Lines (${k})`,
+ lost:s=>` One of them was a ticked sample of ${s}, it does not count there anymore.`,merged:(a,b)=>`${a} now belongs to ${b}.`,given:(k,s)=>`${n(k,'line','lines')} given to ${s}.`,resetdone:s=>`${s} was reset: samples, assignments and texts. The name stays.`,
+ one:'Every voice needs a sample. Simply tick the other one.',autoagain:s=>`${s} uses the automatic choice again.`,changed:s=>`Voice of ${s} changed.`,out:(l,m)=>` Unticked for this: ${l}, because more than ${m} seconds are not possible.`,
+ undo:'Undo',undone:t=>'Undone: '+t,shut:'Close',next:'Save and continue',nothingyet:'Everything is automatic.',
+ total:(v,m,x)=>[v&&n(v,'voice chosen','voices chosen'),m&&n(m,'line moved','lines moved'),x&&n(x,'text changed','texts changed')].filter(Boolean).join(', '),
+ noface:'Faces were not searched, so there are only pictures of the scenes.',busy:'ComfyUI is still working.',outdated:'The film was changed elsewhere in the meantime. Please close and reopen this page.',fail:m=>'Not saved yet: '+m,nosound:'The sound could not be played.',load:m=>'The page could not be loaded: '+m,gone:'no connection to ComfyUI.'};
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const num=v=>de?v.toFixed(1).replace('.',','):v.toFixed(1),clock=t=>{t=Math.floor(t);return Math.floor(t/3600)+':'+String(Math.floor(t%3600/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};
+const PL='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1l12 7-12 7z"/></svg>',ST='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12v12H2z"/></svg>';
+let D,L,byId,HOME,PIC,S,cur,tab=ORIG?'voice':'talk',marked=new Set(),last=null,find='',only='all',extra=false,ask='',past=[],edit=null;
+// S: who speaks which line, changed texts of both pages, chosen samples, names. Everything else follows from it.
+const owner=l=>S.who[l.id]||l.s,moved=l=>owner(l)!==l.s,ED=ORIG?'original':'german';
+const text=l=>S[ED][l.id]??l[ED+'_from'],first=l=>l[ED+'_from'],retold=l=>S[ED][l.id]!==undefined;
+const side=l=>ORIG?l.german:S.original[l.id]??l.original_from;
+const old=l=>ORIG?!!l.german&&text(l)!==first(l)&&(text(l)!==l.original||l.stale):l.stale&&text(l)===l.german;
+// Length without surrounding and double spaces, as the server counts
+const clean=t=>t.replace(/\s+/g,' ').trim(),long=t=>[...t].length;
+const range=l=>{if(ORIG)return[1,400,400];const k=[long(first(l)),long(l.german)];return[Math.min(l.limits[0],...k.filter(Boolean)),l.limits[1],Math.max(l.limits[2],...k)]};
+const fits=(l,t)=>{const k=long(clean(t)),[x,e,y]=range(l);return{k,x,y,ok:k>=x&&k<=y,why:k<x?T.short:k>y?T.long:k>e&&k>long(first(l))?T.tight:''}};
+const all=p=>L.filter(l=>owner(l)===p),linesOf=p=>all(p).filter(l=>!l.kept&&!l.extra);
+const people=()=>{const k={};for(const l of L)if(!l.kept&&!l.extra)k[owner(l)]=(k[owner(l)]||0)+1;return Object.keys(k).sort((a,b)=>k[b]-k[a]||(a<b?-1:1)).map(id=>({id,n:k[id]}))};
+// The same rules as own() and automatic() in casting.py
+const longest=ls=>{const out=[];let t=0;for(const l of [...ls].sort((a,b)=>b.samples-a.samples||a.id-b.id)){if(t&&t+l.samples>160000)continue;out.push(l);t+=l.samples;if(t>=96000)break}return out};
+const auto=p=>{const mine=all(p).filter(l=>l.clean),own=mine.filter(l=>!moved(l));return longest(own.length?own:mine)};
+const offers=p=>{const mine=all(p),own=mine.filter(l=>!moved(l)),a=auto(p),s=S.sel[p]||[];
+ const base=own.length?own.filter(l=>l.offered||a.includes(l)):mine.filter(l=>l.clean).sort((x,y)=>y.d-x.d).slice(0,10);
+ const rest=own.length?mine.filter(l=>moved(l)&&l.clean&&l.d>=1.5&&!s.includes(l.id)):[];
+ return{list:[...new Set([...base,...mine.filter(l=>s.includes(l.id)),...(extra?rest:[])])].sort((x,y)=>x.t-y.t),rest}};
+const chosen=p=>{const s=(S.sel[p]||[]).filter(i=>owner(byId.get(i))===p);return s.length?s.map(i=>byId.get(i)):null};
+const sum=ls=>ls.reduce((a,l)=>a+l.d,0);
+const file=f=>`picture/${f}?${esc(D.stamp)}`;
+const title=p=>S.name[p]||p,full=p=>S.name[p]?`${S.name[p]} (${p})`:p;
+const pics=p=>PIC.get(p)?.portraits||[];
+const face=(p,cls='f')=>pics(p).length?`<img class="${cls}" src="${file(pics(p)[S.pic[p]||0])}" alt="">`:`<span class="${cls}" aria-hidden="true">${esc(p)}</span>`;
+const pic=(l,box)=>`<div class="im">${l.picture==null?'':`<img src="${file(`picture_${String(l.picture).padStart(5,'0')}.jpg`)}" alt="" loading="lazy">`}${box&&l.box?`<i style="left:${+l.box[0]}%;top:${+l.box[1]}%;width:${+l.box[2]}%;height:${+l.box[3]}%"></i>`:''}</div>`;
+// Every change is stored in the project right away. The page always sends its whole state, so nothing can get lost in between.
+let sent='',wait=0,saving=Promise.resolve(),stuck='';
+const body=()=>({who:S.who,original:S.original,german:S.german,names:S.name,voices:Object.fromEntries(Object.entries(S.sel).map(([p,ids])=>[p,ids.map(i=>byId.get(i).key)]))});
+const send=done=>saving=saving.catch(()=>{}).then(async()=>{clearTimeout(wait);const b=body(),now=JSON.stringify(b);if(now===sent&&!done)return;
+ try{const r=await fetch('save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...b,state:D.state,done:done||null})}).catch(()=>{throw Error(T.gone)}),a=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error({busy:T.busy,outdated:T.outdated}[a.error]||a.error||r.status);D.state=a.state;sent=now;if(stuck){stuck='';say(total())}}
+ catch(e){stuck=T.fail(e.message);say(stuck);throw e}});
+const keep=()=>{clearTimeout(wait);wait=setTimeout(()=>send().catch(()=>{}),400)};
+const step=(text,work)=>{past.push([JSON.stringify(S),cur,text]);if(past.length>50)past.shift();work();
+ for(const p of Object.keys(S.sel)){const k=S.sel[p].length;S.sel[p]=S.sel[p].filter(i=>owner(byId.get(i))===p);
+  if(S.sel[p].length<k&&linesOf(p).length)text+=T.lost(title(p));if(!S.sel[p].length)delete S.sel[p]}
+ marked.clear();ask='';keep();draw();say(text)};
+const say=t=>{$('msg').textContent=t;$('msg').classList.toggle('bad',!!stuck&&t===stuck)};
+const total=()=>T.total(people().filter(p=>chosen(p.id)).length,L.filter(moved).length,L.filter(retold).length)||T.nothingyet;
+const changed=p=>!!chosen(p)||L.some(l=>(moved(l)||retold(l))&&(owner(l)===p||l.s===p));
+
+const drawNav=()=>{const y=$('nav').scrollTop,x=$('nav').scrollLeft;$('nav').innerHTML=`<h2>${T.head}</h2><p class="q">${T.sub}</p>`+people().map(({id,n:k})=>`<button data-p="${id}" aria-current="${id===cur}">${face(id)}<span><b>${id} ${esc(S.name[id]||'')}</b><small class="c">${T.lines(k)}</small><small class="${chosen(id)?'my':''}">${chosen(id)?T.mine:T.auto}</small></span></button>`).join('');$('nav').scrollTop=y;$('nav').scrollLeft=x};
+const targets=(act,list)=>`<div class="who">${list.map(p=>`<button data-${act}="${p.id}">${face(p.id)}${esc(p.id+' '+(S.name[p.id]||''))}</button>`).join('')}${act==='to'?`<button data-to="new"><span class="f">+</span>${T.fresh}</button>`:''}</div>`;
+const voice=()=>{const own=chosen(cur),use=own||auto(cur),o=offers(cur),t=sum(use);
+ return`<div class="bar"><div class="g"><p>${own?T.picked(num(t),t<6?T.few:t>10.05?T.many:T.good):use.length?T.usual(num(t)):T.none}</p><small>${T.tickhint}</small></div><button data-hear ${use.length?'':'disabled'}>${T.hear}</button></div>
+ <div class="list"><ul>${o.list.map(l=>`<li class="${use.includes(l)?'on':''}"><input type="checkbox" id="v${l.id}" data-v="${l.id}" ${use.includes(l)?'checked':''}>${pic(l,!moved(l))}<label for="v${l.id}"><p>${esc(S.original[l.id]??l.original_from)}</p><small>${[clock(l.t),num(l.d)+' s',D.faces&&!moved(l)&&!l.box&&T.hidden,l.high&&T.high,moved(l)&&T.from(esc(full(l.s)))].filter(Boolean).join(' · ')}</small></label>${play(l)}</li>`).join('')}</ul>${o.rest.length||extra?`<button class="more" data-extra>${extra?T.less:T.rest(o.rest.length)}</button>`:''}</div>`};
+const play=l=>`<button class="pl" data-a="${l.id}" aria-label="${T.play}, ${clock(l.t)}">${PL}</button>`;
+const other=l=>l.other&&l.other!==cur&&!moved(l);
+const shown=()=>{const q=find.trim().toLowerCase();return linesOf(cur).filter(l=>(only==='all'||(only==='other'?other(l):only==='text'?retold(l):only==='old'?old(l):moved(l)))&&(!q||(side(l)+' '+text(l)+' '+clock(l.t)+' '+l.id).toLowerCase().includes(q)))};
+const talk=()=>{const mine=linesOf(cur),ls=shown(),k=mine.filter(l=>other(l)).length,m=mine.filter(moved).length,x=mine.filter(retold).length,z=mine.filter(old).length;
+ return`<div>${marked.size?`<div class="pick"><p>${T.marked(marked.size)} <button data-clear>${T.unmark}</button></p>${targets('to',people().filter(p=>p.id!==cur))}</div>`
+ :`<div class="bar"><div class="g"><p>${T.wrong}</p><small>${T.wronghint}</small></div><select id="only" aria-label="${T.filter}"><option value="all">${T.all(mine.length)}</option><option value="other">${T.other(k)}</option><option value="moved">${T.movedto(m)}</option><option value="text">${T.retold(x)}</option>${z&&!ORIG?`<option value="old">${T.old(z)}</option>`:''}</select><input type="search" id="find" placeholder="${T.search}" aria-label="${T.search}" value="${esc(find)}" size="12"></div>`}</div>
+ <div class="list ln"><ul id="rows">${rows(ls)}</ul></div>`};
+const count=(l,t)=>{const f=fits(l,t);return`<span class="${f.ok?'':'bad'}">${T.chars(f.k)}${f.why?', '+f.why:''}</span> · ${T.allowed(f.x,f.y)}`};
+const editor=l=>`<div class="ed"><p class="en">${esc(side(l))}</p><textarea id="ed" rows="2" aria-label="${T.area}" aria-describedby="cnt" aria-invalid="${!fits(l,edit.val).ok}">${esc(edit.val)}</textarea><small id="cnt">${count(l,edit.val)}</small><div><button class="ok" data-save ${fits(l,edit.val).ok?'':'disabled'}>${T.store}</button><button data-drop>${T.drop}</button><button data-orig>${T.first}</button></div></div>`;
+const rows=ls=>{if(edit&&!ls.some(l=>l.id===edit.id)&&owner(byId.get(edit.id))===cur)ls=[byId.get(edit.id),...ls];
+ return ls.length?ls.map(l=>{const ed=edit?.id===l.id;return`<li ${ed?'':`tabindex="0" role="button" aria-pressed="${marked.has(l.id)}"`} class="${marked.has(l.id)?'on':''}" data-m="${l.id}">${pic(l)}${ed?editor(l):`<div><div class="de"><p>${esc(text(l))}</p><button data-e="${l.id}">${T.edit}</button></div><p class="en">${esc(side(l))}</p><small>${[l.id,clock(l.t),retold(l)&&`<span class="new">${T.was(esc(first(l)))}</span>`,old(l)&&`<b>${ORIG&&l.by_hand?T.byhand:T.stale}</b>`,other(l)&&T.rather(esc(full(l.other))),moved(l)&&T.from(esc(full(l.s)))].filter(Boolean).join(' · ')}</small></div>`}${play(l)}</li>`}).join(''):`<li class="none" style="display:block">${T.nothing}</li>`};
+// Finish an open text: a valid one is stored, an invalid one stops everything else
+const save=()=>{if(!edit)return true;const l=byId.get(edit.id),t=clean(edit.val),f=fits(l,t);
+ if(!f.ok){say(T.stop(l.id,f.why));$('ed')?.scrollIntoView({block:'center'});$('ed')?.focus();return false}
+ edit=null;if(t===text(l)){draw();return true}
+ step(t===first(l)?T.back(l.id):T.stored(l.id),()=>{if(t===first(l))delete S[ED][l.id];else S[ED][l.id]=t});return true};
+const typed=()=>{const l=byId.get(edit.id),f=fits(l,edit.val);$('cnt').innerHTML=count(l,edit.val);$('ed').setAttribute('aria-invalid',!f.ok);document.querySelector('[data-save]').disabled=!f.ok};
+const back=id=>document.querySelector(`[data-e="${id}"]`)?.focus({preventScroll:true});
+const draw=()=>{const ps=people();if(!ps.some(p=>p.id===cur))cur=ps[0].id;
+ const y=document.querySelector('.list')?.scrollTop||0,same=$('main').dataset.view===cur+tab;drawNav();
+ const twins=(PIC.get(cur)?.twins||[]).filter(t=>ps.some(p=>p.id===t)),P=pics(cur);
+ $('main').innerHTML=`<div><div class="top">${face(cur)}<div><div class="nm"><h1>${cur}</h1><input id="name" maxlength="60" value="${esc(S.name[cur]||'')}" placeholder="${T.name}" aria-label="${T.nameL}"></div>
+ <div class="th">${P.length>1?P.map((s,i)=>`<button data-i="${i}" aria-pressed="${i===(S.pic[cur]||0)}" aria-label="${T.pic} ${i+1}"><img src="${file(s)}" alt=""></button>`).join(''):P.length?'':`<small>${T.nopic}</small>`}<span></span><button data-join style="width:auto;padding:6px 14px;border:1px solid #6d6872">${T.join}</button><button data-reset style="width:auto;padding:6px 14px;border:1px solid #6d6872" ${changed(cur)?'':'disabled'} title="${T.resetT}">${T.reset}</button></div></div></div>
+ ${ask==='join'?`<div class="pick"><p>${T.joinask(esc(full(cur)))} <button data-clear>${T.drop}</button></p>${targets('join',ps.filter(p=>p.id!==cur))}</div>`:twins.length?`<div class="hint"><span>${T.twin(twins.map(t=>esc(full(t))).join(', '))}</span><button data-join>${T.merge}</button></div>`:''}</div>
+ <div role="tablist"><button role="tab" id="t1" data-t="voice" aria-selected="${tab==='voice'}" aria-controls="pane">${T.voice}</button><button role="tab" id="t2" data-t="talk" aria-selected="${tab==='talk'}" aria-controls="pane">${T.talk(linesOf(cur).length)}</button></div>
+ <div class="pane" id="pane" role="tabpanel" aria-labelledby="${tab==='voice'?'t1':'t2'}">${tab==='voice'?voice():talk()}</div>`;
+ if($('only'))$('only').value=only;
+ $('main').dataset.view=cur+tab;if(same)document.querySelector('.list').scrollTop=y;
+ $('undo').disabled=!past.length;$('undo').title=past.length?past.at(-1)[2]:'';mark()};
+
+// Sound
+const au=new Audio();let queue=[],now=null;
+const mark=()=>document.querySelectorAll('.pl').forEach(b=>{const on=+b.dataset.a===now;b.classList.toggle('on',on);b.innerHTML=on?ST:PL});
+const stop=()=>{au.pause();queue=[];now=null;mark()};
+const next=()=>{const l=queue.shift();if(!l){stop();return}now=l.id;mark();au.src='sound/'+l.key;au.play().catch(e=>{if(e.name!=='AbortError'){stop();say(T.nosound)}})};
+au.onended=next;
+const hear=ls=>{au.pause();queue=[...ls];next()};
+
+const mv=(ids,to,text)=>step(text,()=>ids.forEach(i=>{if(HOME.get(i)===to)delete S.who[i];else S.who[i]=to}));
+const go=p=>{cur=p;marked.clear();ask='';find='';only='all';extra=false;draw();document.querySelector('nav [aria-current=true]').scrollIntoView({block:'nearest',inline:'nearest'})};
+$('nav').onclick=e=>{const b=e.target.closest('[data-p]');if(b&&save()){stop();go(b.dataset.p);say(total())}};
+const toggle=(id,range)=>{const ls=shown().map(l=>l.id);if(range&&last!==null&&ls.includes(last)){const a=ls.indexOf(last),b=ls.indexOf(id);ls.slice(Math.min(a,b),Math.max(a,b)+1).forEach(i=>marked.add(i))}else marked.has(id)?marked.delete(id):marked.add(id);last=id;draw();document.querySelector(`[data-m="${id}"]`)?.focus({preventScroll:true})};
+$('main').addEventListener('mousedown',e=>{if(e.shiftKey&&e.target.closest('[data-m]'))e.preventDefault()});
+$('main').addEventListener('click',e=>{const b=e.target.closest('button'),d=b?.dataset,picked=[...marked];
+ if(!b){const r=e.target.closest('[data-m]');if(r&&!e.target.closest('.ed'))toggle(+r.dataset.m,e.shiftKey);return}
+ if(d.a){+d.a===now?stop():hear([byId.get(+d.a)]);return}
+ if(d.e){if(!save())return;const l=byId.get(+d.e);edit={id:l.id,val:text(l)};draw();$('ed').focus();return}
+ if('save' in d){const id=edit.id;if(save())back(id);return}
+ if('drop' in d){const id=edit.id;edit=null;draw();back(id);say(total());return}
+ if('orig' in d){edit.val=first(byId.get(edit.id));$('ed').value=edit.val;typed();$('ed').focus();return}
+ if('reset' in d)edit=null;else if((d.t||d.to||'join' in d)&&!save())return;
+ if('hear' in d){hear([...(chosen(cur)||auto(cur))].sort((a,b)=>a.t-b.t));return}
+ if(d.i){S.pic[cur]=+d.i;keep();draw();return}
+ if(d.t){tab=d.t;marked.clear();ask='';draw();$(tab==='voice'?'t1':'t2').focus();return}
+ if('extra' in d){extra=!extra;draw();return}
+ if('clear' in d){marked.clear();ask='';draw();return}
+ if(d.join){const from=cur,ids=linesOf(from).map(l=>l.id),to=d.join;mv(ids,to,T.merged(full(from),full(to)));go(to);return}
+ if('join' in d){ask='join';draw();return}
+ if(d.to){const ids=picked;let to=d.to;if(to==='new'){let k=1;const used=new Set([...D.taken,...Object.values(S.who)]);while(used.has('S'+String(k).padStart(2,'0')))k++;to='S'+String(k).padStart(2,'0');delete S.name[to]}
+  mv(ids,to,T.given(ids.length,full(to)));return}
+ if('reset' in d){const p=cur,home=linesOf(p)[0].s;step(T.resetdone(full(p)),()=>{delete S.sel[p];for(const l of L)if(owner(l)===p||l.s===p){delete S.who[l.id];delete S[ED][l.id]}if(!linesOf(p).length)cur=home})}});
+$('main').addEventListener('keydown',e=>{if(e.target.id==='ed'){const id=edit.id;if(e.key==='Enter'&&!e.isComposing){e.preventDefault();if(save())back(id)}if(e.key==='Escape'){edit=null;draw();back(id)}return}
+ const r=e.target.closest('[data-m]');if(r&&e.target===r&&(e.key===' '||e.key==='Enter')){e.preventDefault();toggle(+r.dataset.m,e.shiftKey)}
+ if(e.target.role==='tab'&&/Arrow(Left|Right)/.test(e.key)){tab=tab==='voice'?'talk':'voice';marked.clear();draw();$(tab==='voice'?'t1':'t2').focus()}});
+$('main').addEventListener('input',e=>{if(e.target.id==='ed'){edit.val=e.target.value;typed();return}
+ if(e.target.id==='name'){S.name[cur]=e.target.value.trim();keep();drawNav()}if(e.target.id==='find'){find=e.target.value;$('rows').innerHTML=rows(shown())}});
+$('main').addEventListener('change',e=>{const t=e.target;if(t.id==='only'){only=t.value;draw();return}
+ if(!t.dataset.v)return;const id=+t.dataset.v,use=(chosen(cur)||auto(cur)).map(l=>l.id);
+ const want=t.checked?[...use,id]:use.filter(i=>i!==id),out=[];
+ if(!want.length){t.checked=true;say(T.one);return}
+ // Too long: the sample ticked first makes room, otherwise there would be no way out of a long one
+ while(want.length>1&&sum(want.map(i=>byId.get(i)))>D.longest)out.push(want.shift());
+ const a=auto(cur).map(l=>l.id),same=want.length===a.length&&want.every(i=>a.includes(i)),p=cur;
+ step(same?T.autoagain(full(p)):T.changed(full(p))+(out.length?T.out(out.map(i=>clock(byId.get(i).t)).join(', '),D.longest):''),()=>{if(same)delete S.sel[p];else S.sel[p]=want});$('v'+id)?.focus({preventScroll:true})});
+$('undo').onclick=()=>{edit=null;const s=past.pop();if(!s)return;S=JSON.parse(s[0]);cur=s[1];marked.clear();ask='';keep();draw();say(T.undone(s[2]))};
+$('undo').textContent=T.undo;$('shut').textContent=T.shut;$('next').textContent=T.next;$('nav').setAttribute('aria-label',T.people);document.documentElement.lang=de?'de':'en';
+const tell=m=>parent!==window&&parent.postMessage(m,location.origin);
+$('shut').hidden=parent===window;
+$('shut').onclick=()=>{if(!save())return;stop();const again=stuck,shut=()=>tell('movie-translator:close');send().then(shut).catch(()=>{if(again)shut()})};
+$('next').onclick=()=>{if(!save())return;stop();$('next').disabled=true;$('main').inert=true;send(STEP).then(()=>tell('movie-translator:continue')).catch(()=>{}).finally(()=>{$('next').disabled=false;$('main').inert=false})};
+const start=d=>{D=d;L=[...d.lines,...d.extra.map((x,i)=>({...x,id:-1-i,extra:1,speaker_from:x.speaker,original_from:x.text,limits:[1,400,400]}))].map(l=>({...l,s:l.speaker_from,t:l.start,d:l.samples/16000}));
+ byId=new Map(L.map(l=>[l.id,l]));HOME=new Map(L.map(l=>[l.id,l.s]));PIC=new Map(d.people.map(p=>[p.speaker,p]));const key=new Map(L.map(l=>[l.key,l.id]));
+ const pick=(f,g)=>Object.fromEntries(d.lines.filter(l=>l[f]!==l[g]).map(l=>[l.id,l[f]]));
+ S={who:pick('speaker','speaker_from'),original:pick('original','original_from'),german:pick('german','german_from'),sel:{},name:{},pic:{}};
+ for(const p of d.people){if(p.name)S.name[p.speaker]=p.name;const ids=p.selected.map(k=>key.get(k)).filter(i=>i!==undefined);if(ids.length)S.sel[p.speaker]=ids}
+ sent=JSON.stringify(body());cur=people()[0].id;draw();say(d.faces?total():T.noface);$('next').disabled=false};
+fetch('data').then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error);start(d)}).catch(e=>say(T.load(e.message)));
+}</script></body></html>

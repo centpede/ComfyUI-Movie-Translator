@@ -1,11 +1,12 @@
 """Movie Translator for ComfyUI: dub films into German with the original voices."""
 from pathlib import Path
+import subprocess
 
-from .core import analysis as _analysis, casting as _casting
+from .core import analysis as _analysis, casting as _casting, known as _known
 from .core import config, export as _export, plan as _plan, review as _review, translation as _translation, voice as _voice
 from .core.film import TESTED_SECONDS, Film, import_film
 
-__version__ = "1.5.3"
+__version__ = "1.6.0"
 
 PROJECT, ANALYSIS, PLAN = "MOVIE_TRANSLATOR_PROJECT", "MOVIE_TRANSLATOR_ANALYSIS", "MOVIE_TRANSLATOR_PLAN"
 
@@ -63,7 +64,11 @@ class MovieTranslatorAnalyze(_Node):
         result, reused = _analysis.analyze(Film(project), vocals, film_language)
         if not result["segments"]:
             raise ValueError("No speech was found in this film")
-        return project, _analysis.report(result, reused)
+        try:
+            notes = _known.recognize(Film(project), tick=_tick, progress=_progress("Picture"))
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            notes = [f"Short passages were not compared with known people: {type(exc).__name__}: {exc}"[:300]]
+        return project, "\n".join([_analysis.report(result, reused), *notes])
 
 
 class MovieTranslatorTranslate(_Always):

@@ -51,10 +51,14 @@ def main():
     import soundfile as sf
     print(f"Model loaded in {time.perf_counter() - start:.1f} s on {a.device}", flush=True)
     done = {}
+    pattern, extract = [None], model._extract_semantic
+    # Pronunciation and mood come from here, the sound of the voice comes from two other places. So they can have different sources.
+    model._extract_semantic = lambda wave: extract(model._load_prompt(pattern[0])[0] if pattern[0] else wave)
     result = a.jobs.with_suffix(".result.json")
     for i, job in enumerate(jobs, 1):
         t = time.perf_counter()
         try:
+            pattern[0] = job.get("pattern")
             torch.manual_seed(job["seed"])
             audio = model.generate(job["text"], "de", job["reference"], raw=True)
             y = audio.squeeze().float().cpu().numpy()

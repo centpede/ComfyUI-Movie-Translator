@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 
+- Less accent for people with little speech. A person with less than 9 seconds of clean original speech in the whole film speaks with the original voice first. Only if that does not sound German, a German base voice shows pronunciation and mood, while the sound still comes from the original. Everybody else speaks as before, and finished takes stay valid. The limit is `original_voice_seconds` in `config.json`, `0` switches it off.
+- The package contains forty synthetic German base voices: men, women, boys and girls of different ages, each in several moods. No further model is needed.
+- Short passages of a known person are recognized by voice and face, before and after the longer ones, and given to this person. Uncertain cases are marked on the page. Films that were already checked or spoken stay as they are.
+- The page shows which kind of voice each person gets, and it can be set by hand.
+- Warning before continuing if there is enough speech of a person, but too little of it is ticked as a sample.
+- A line with two people in it can be split on the page, and joined again.
 - If no take of a line passes the check, the best understood one is used. Before, the choice among them was arbitrary, so a garbled take could win over one in which every word was understood.
 
 ## 1.5.3

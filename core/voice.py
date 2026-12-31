@@ -10,7 +10,7 @@ import uuid
 
 import numpy as np
 
-from . import casting, config, timing
+from . import base, casting, config, timing
 from .checker import Checker, fold, judge
 from .files import RATE, digest, read_json, read_mono, read_speech, sha, write_json, write_mono
 from .film import SPEECH_RATE
@@ -20,6 +20,7 @@ from .translation import shorten
 
 MODEL = "Confucius4-0267ef80"
 OWN = "own recording"
+ACCENT = .25             # share of the words with an accent from which a person needs a base voice
 MIN_REFERENCE = .4       # seconds of original voice, below that there is nothing to clone
 
 
@@ -87,9 +88,14 @@ def score(take):
     """Smaller is better. This only sorts, it does not replace listening."""
     if take["status"] != "ready" or take.get("check") not in ("ok", "ending_unchecked", "similar"):
         return None
-    known = take.get("pitch") is not None and take.get("speaker_pitch") is not None
-    off = abs(take["pitch"] - take["speaker_pitch"]) if known else 4.
-    return round(min(off, 12) + 6 * abs(take["tempo"] - 1) + 4 * abs(take.get("late") or 0) + (1 if take["clipped"] > 2 else 0)
+    aim, way = take.get("aim"), take["spec"].get("way", "")
+    wanted = aim[0] if aim else take.get("speaker_pitch")
+    there = take["height"] if aim else take.get("pitch")
+    off = abs(there - wanted) if there is not None and wanted is not None else 4.
+    foreign = 4 if take.get("german", 0) < 0 else 0         # only measured for people with little original speech
+    if aim:             # with a base voice, takes differ much more in how close they come to the original line
+        off = min(off, 12) + min(abs(take["effort"] - aim[1]), 12) / 2 + (8 if way is None else 0)
+    return round((off if aim else min(off, 12)) + 6 * abs(take["tempo"] - 1) + 4 * abs(take.get("late") or 0) + (1 if take["clipped"] > 2 else 0) + foreign
                  + {"ok": 0, "ending_unchecked": .5, "similar": 1.5}[take["check"]], 3)
 
 
@@ -159,6 +165,32 @@ def run_confucius(jobs, film, tick, progress=lambda done, total: None):
     return done
 
 
+def accents(film):
+    """{speaker: voice sample with which the original voice had an accent}"""
+    path = film.takes / "accents.json"
+    return read_json(path) if path.is_file() else {}
+
+
+def find_accents(film, tried):
+    """Which people sound foreign with their little original speech? Remembers them and returns {speaker: share of the words}.
+
+    One decision per person, because a person must not change the voice from line to line."""
+    plan, takes, found = load_plan(film), load_takes(film), {}
+    for name, sample in tried.items():
+        bad = total = 0
+        for s in plan["lines"]:
+            best = ranked(s, takes) if s["speaker"] == name and s["status"] == "open" else []
+            if best and best[0]["spec"]["model"] != OWN and "german" in best[0]:
+                n = len(s["german"].split())
+                total += n
+                bad += n * (best[0]["german"] < 0 or best[0]["check"] == "mismatch")
+        if total and bad / total > ACCENT:
+            found[name] = bad / total
+    if found:
+        write_json(film.takes / "accents.json", dict(accents(film), **{name: tried[name] for name in found}))
+    return found
+
+
 # ---------- Recording ----------
 def fit_take(folder, limit, longest, lips, ffmpeg, extra=None):
     """Turn the raw model output into take.wav with the right start and length."""
@@ -184,7 +216,28 @@ def fit_take(folder, limit, longest, lips, ffmpeg, extra=None):
                 late=late, tempo=round(tempo, 3), clipped=int(np.sum(np.abs(y) >= .999)), pitch=timing.pitch(y, RATE))
 
 
-def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=False):
+def patterns(film, rows, i, line, voice, count, ffmpeg):
+    """For a person with a base voice: [(what the take is made of, sound file that shows how to speak or None)], and the aim."""
+    x_row, short = rows[i], len(line["original"].split()) <= 2
+    aim = base.target(film, x_row, voice["usual"], short)
+    ways, clean = base.fitting(aim, voice["usual"]), {r["id"]: r for r in voice["lines"]}
+    row, there = clean.get(x_row["id"]), timing.manner(read_speech(film.speech)[x_row["start_sample"]:x_row["end_sample"]], SPEECH_RATE)[0]
+    if short and (row is None or there is None or aim[0] is not None and there < aim[0] - 2):
+        # Mumbled. The longest other line of the person shows better how to speak.
+        row = next((r for r in voice["lines"] if len(r["text"].split()) > 2), row)
+    span = [row["start_sample"], min(row["end_sample"], row["start_sample"] + base.LONGEST_LINE * SPEECH_RATE)] if row else None
+    out = []
+    for k in range(count):
+        way = base.WAYS[k % len(base.WAYS)]
+        if way is None:
+            out.append((None, None))
+        else:
+            chosen, part = ways[min(way[0], len(ways) - 1)], span if way[1] else None
+            out.append(([base.VERSION, *chosen, part], lambda chosen=chosen, part=part: str(base.pattern(film, chosen, part, ffmpeg))))
+    return out, [aim[0], aim[2]]
+
+
+def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=False, tried=None):
     plan, rows = load_plan(film), film.analysis["segments"]
     missing = [str(s["id"]) for s in plan["lines"] if s["status"] == "open" and not s["german"]]
     if missing:
@@ -193,13 +246,23 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
     if synth is run_confucius and not confucius_python(config.settings()["confucius_dir"]):
         raise FileNotFoundError(f"Confucius4-TTS is not installed in {config.settings()['confucius_dir']}. Run scripts/Install-Confucius4.ps1")
     film.takes.mkdir(exist_ok=True)
-    notes, voices, choices = [], {}, casting.confirmed(film, rows, plan["lines"])
+    accent, tried = accents(film), {} if tried is None else tried
+    notes, voices, choices, modes = [], {}, casting.confirmed(film, rows, plan["lines"]), casting.modes_of(film)
     for name in sorted({s["speaker"] for s in plan["lines"] if s["status"] == "open"}):
         voices[name] = reference(film, rows, plan["lines"], name, choices)
         if voices[name] is None:
             notes.append(f"Speaker {name}: too little clean speech to clone, the original sound stays")
         else:
             notes.append(f"Speaker {name}: voice from {voices[name]['seconds']:.1f} s of original sound{', confirmed by you' if voices[name].get('confirmed') else ''}")
+            kind = casting.voice_of(film, rows, plan["lines"], name, choices.get(name), modes.get(name))
+            if kind == "try" and accent.get(name) != voices[name]["sha256"]:
+                notes[-1] += ", little speech, but no accent found"
+                tried[name] = voices[name]["sha256"]
+            elif kind != "original":
+                notes[-1] += ", spoken after a German base voice" + (" because the original voice had an accent" if kind == "try" else "")
+                # Another name for the voice, so that takes of both kinds never mix
+                voices[name].update(sha256=f"base:{voices[name]['sha256']}", lines=[r for *_, r in casting.own(film, rows, plan["lines"], name)],
+                                    usual=timing.manner(read_mono(voices[name]["path"], SPEECH_RATE), SPEECH_RATE)[0])
     used = film.takes / "voices.json"
     write_json(used, dict(read_json(used) if used.is_file() else {}, **{name: v["sha256"] for name, v in voices.items() if v}))
     jobs, slots, refit, reused, own = [], {}, [], 0, own_recordings(film)
@@ -214,16 +277,24 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
         if limit < .2 * RATE:
             notes.append(f"Line {s['id']}: the time span is too short")
             continue
-        base = dict(line=s["id"], speaker=s["speaker"], text=s["german"], say=spoken(s["german"]), limit=limit, voice=voice["sha256"])
-        specs, mine = [dict(base, seed=seed + 1000 * s["round"] + k, model=MODEL) for k in range(takes)], own.get(int(rows[i]["start"]))
+        spec = dict(line=s["id"], speaker=s["speaker"], text=s["german"], say=spoken(s["german"]), limit=limit, voice=voice["sha256"])
+        seeds, aim, shown = [seed + 1000 * s["round"] + k for k in range(takes)], None, {}
+        if "lines" in voice:
+            seeds = [seed + 1000 * s["round"] + k for k in range(max(3, takes + 1))]
+            ways, aim = patterns(film, rows, i, s, voice, len(seeds), ffmpeg)
+            specs = [dict(spec, seed=n, model=MODEL, way=way) for n, (way, _) in zip(seeds, ways)]
+            shown = {n: make for n, (_, make) in zip(seeds, ways) if make}
+        else:
+            specs = [dict(spec, seed=n, model=MODEL) for n in seeds]
+        mine = own.get(int(rows[i]["start"]))
         if mine and sum(int(r["start"]) == int(rows[i]["start"]) for r in rows) == 1:
-            specs.append(dict(base, seed=0, model=OWN, own=sha(mine)))
+            specs.append(dict(spec, seed=0, model=OWN, own=sha(mine)))
         for spec in specs:
             tid = digest(spec)[:10]
             folder = film.takes / tid
             old = read_json(folder / "take.json") if (folder / "take.json").exists() else None
             raw = (folder / "raw.wav").is_file()
-            slots[tid] = (spec, limit, longest, timing.mouth(film, rows[i]), voice["pitch"], timing.borrow(rows, i) if tight else None)
+            slots[tid] = (spec, limit, longest, timing.mouth(film, rows[i]), voice["pitch"], timing.borrow(rows, i) if tight else None, aim)
             if old and raw and old["status"] in ("ready", "too_long"):
                 if old["timing"] == timing.VERSION and (old["status"] == "too_long" and not (tight and old.get("tight") != timing.TIGHT) or old["status"] == "ready" and (folder / "take.wav").is_file() and sha(folder / "take.wav") == old["sha256"]):
                     reused += 1
@@ -240,18 +311,22 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
                 continue
             (folder / "raw.wav").unlink(missing_ok=True)
             folder.mkdir(exist_ok=True)
-            jobs.append(dict(id=tid, text=spec["say"], reference=str(voice["path"]), seed=spec["seed"], out=str(folder / "raw.wav")))
+            jobs.append(dict(id=tid, text=spec["say"], reference=str(voice["path"]), seed=spec["seed"], out=str(folder / "raw.wav"),
+                             **(dict(pattern=shown[spec["seed"]]()) if spec["seed"] in shown else {})))
     if jobs:
         print(f"[Movie Translator] Speaking {len(jobs)} takes", flush=True)
     done = synth(jobs, film, tick, progress) if jobs else {}
     failed = []
     for tid in [*refit, *(job["id"] for job in jobs)]:
         tick()
-        spec, limit, longest, lips, height, extra = slots[tid]
+        spec, limit, longest, lips, height, extra, aim = slots[tid]
         try:
             if tid not in refit and not done.get(tid, {}).get("ok"):
                 raise ValueError(done.get(tid, {}).get("error", "no result from Confucius4"))
             result = fit_take(film.takes / tid, limit, longest, lips, ffmpeg, extra)
+            if aim and result["status"] == "ready":
+                height, _, force = timing.manner(read_mono(film.takes / tid / "take.wav", SPEECH_RATE), SPEECH_RATE)
+                result.update(aim=aim, height=height, effort=force)
         except (subprocess.SubprocessError, OSError, ValueError) as exc:
             result = dict(status="failed", error=f"{type(exc).__name__}: {exc}"[:600])
             failed.append(f"Line {spec['line']}: {result['error']}")
@@ -260,15 +335,20 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
         write_json(film.takes / tid / "take.json", dict(result, id=tid, spec=spec, speaker_pitch=height))
     if failed and len(failed) == len(jobs) + len(refit):
         raise RuntimeError(f"All {len(failed)} takes failed. First reason: {failed[0]}")
-    pending = [t for t in load_takes(film).values() if t["status"] == "ready" and "check" not in t]
+    listen_for = {t for t, (spec, *_, aim) in slots.items() if spec["model"] != OWN and (aim or spec["speaker"] in tried)}
+    pending = [t for t in load_takes(film).values() if t["status"] == "ready" and ("check" not in t or t["id"] in listen_for and "german" not in t)]
     if pending:
         print(f"[Movie Translator] Checking {len(pending)} takes", flush=True)
         with checker() as listen:
             for n, t in enumerate(pending):
                 tick()
                 progress(n, len(pending))
-                heard, tails = listen(film.takes / t["id"] / "take.wav", t["spec"]["text"])
-                t.update(heard=heard, check=judge(t["spec"]["text"], heard, tails, t["seconds"]))
+                path = film.takes / t["id"] / "take.wav"
+                if "check" not in t:
+                    heard, tails = listen(path, t["spec"]["text"])
+                    t.update(heard=heard, check=judge(t["spec"]["text"], heard, tails, t["seconds"]))
+                if t["id"] in listen_for:
+                    t["german"] = listen.german(path)
                 t["score"] = score(t)
                 t.pop("old_voice", None)
                 write_json(film.takes / t["id"] / "take.json", t)
@@ -288,7 +368,12 @@ def too_long(plan, takes):
 def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, tick=lambda: None, progress=lambda done, total: None):
     """Record all open lines. Lines that are too long are shortened and spoken again, at most twice."""
     checker = checker or (lambda: Checker(config.tool("checker_model"), config.settings()["device"]))
-    report, changes = _record(film, takes, seed, checker, synth, tick, progress), []
+    tried, changes = {}, []
+    report = _record(film, takes, seed, checker, synth, tick, progress, tried=tried)
+    found_accents = find_accents(film, tried)
+    if found_accents:
+        changes.append("Accent with the original voice: " + ", ".join(f"{name} {share:.0%}" for name, share in found_accents.items()) + " of the words, spoken again after a German base voice")
+        report = _record(film, takes, seed, checker, synth, tick, progress)
     for _ in range(2):
         plan = load_plan(film)
         late = too_long(plan, load_takes(film))
@@ -342,4 +427,8 @@ def record(film, takes=2, seed=42, checker=None, synth=run_confucius, ask=None, 
         better = [str(s["id"]) for s in plan["lines"] if s["id"] in unclear and ranked(s, found)[0].get("score") is not None]
         changes.append(f"Unclear lines spoken again: {len(unclear)}, now understood: {', '.join(better) or 'none'}")
         changes += [row for row in extra[1:] if row.startswith("Line ") and "failed" in row.lower() and row not in report]
+    # Lines that only fitted later have not been judged yet.
+    late = find_accents(film, {name: sample for name, sample in tried.items() if name not in found_accents})
+    if late:
+        return record(film, takes, seed, checker, synth, ask, tick, progress)
     return "\n".join([*report, *changes])

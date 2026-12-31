@@ -7,5 +7,6 @@
   "checker_model": "",
   "confucius_dir": "C:/Tools/Confucius4-TTS",
   "ollama_url": "http://127.0.0.1:11434",
-  "device": "cuda"
+  "device": "cuda",
+  "original_voice_seconds": 9
 }

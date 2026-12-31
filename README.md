@@ -1,6 +1,6 @@
 # ComfyUI-Movie-Translator
 
-**1.5.3 · Dubs films into German · Eight custom nodes · GPL-3.0-only**
+**1.6.0 · Dubs films into German · Eight custom nodes · GPL-3.0-only**
 
 Give a film clip a German voice track, fully local. Every line is translated, spoken with the cloned voice of its original speaker and placed where the mouth moves. Music, noise and picture stay untouched.
 
@@ -16,7 +16,7 @@ Give a film clip a German voice track, fully local. Every line is translated, sp
 
 - **Recognizes who says what.** Several speakers in one scene each keep their own voice.
 - **Translates dialogue, not words.** A local language model sees the surrounding scene and writes lines a German actor would say.
-- **Speaks without an English accent.** The voice comes from the original sound of the film, no training and no separate recording needed.
+- **Speaks without an English accent.** The voice comes from the original sound of the film, no training and no separate recording needed. If a person with very little speech still has an accent, a German base voice shows the pronunciation.
 - **Fits the picture.** Lines start with the mouth, are adjusted gently in tempo and are never cut off. Lines that are too long are shortened and spoken again.
 - **Checks itself.** A second model listens to every take. The report lists only the lines that need your ear.
 - **Continues where you stopped.** Change one line and only that line is spoken again.
@@ -59,7 +59,7 @@ A graphics card with 12 GB of memory is the reference: Windows 11, NVIDIA RTX 40
 - Target language **German**. The source language must be supported by the [recognition models](docs/MODELS.md).
 - The timing follows the mouth, but lips still form the original sounds.
 - Speakers with less than 0.4 seconds of clean speech keep their original sound. People talking at the same time are not separated.
-- The accent and mood of a voice sample can carry over into the German voice. Choosing another sample in **05** or **07** helps.
+- The accent and mood of a voice sample can carry over into the German voice. Choosing another sample or the German base voice in **05** or **07** helps.
 - Translations, speaker recognition and emotions can be wrong. Watch the result before you share it.
 
 ## Use it responsibly

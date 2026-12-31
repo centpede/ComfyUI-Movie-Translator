@@ -776,6 +776,23 @@ class Export(Base):
         self.assertIn("No video", report)
 
 
+class Ranking(unittest.TestCase):
+    """Takes without a score, as they came out of a real clip with very short voice samples."""
+
+    def best(self, text, *takes):
+        line = dict(id=3, speaker="S02", german=text)
+        spec = dict(line=3, speaker="S02", text=text, say=voice.spoken(text), model=voice.MODEL)
+        found = {t: dict(id=t, spec=spec, status="ready", check=check, heard=heard, score=points) for t, check, heard, points in takes}
+        return voice.ranked(line, found)[0]["id"]
+
+    def test_best_understood_take_wins_without_a_score(self):
+        text = "Hey, frohe Weihnachten."
+        unclear = "9", "ending_unclear", "Hey, frohe Weihnachten.", None
+        self.assertEqual(self.best(text, ("0", "mismatch", "Hey froh am Inhalten", None), unclear), "9")
+        self.assertEqual(self.best(text, ("0", "mismatch", "Hey, Froevine Ochsen.", None), ("5", "mismatch", "Hey, froh erweiteren", None)), "5")
+        self.assertEqual(self.best(text, unclear, ("z", "ok", "Hey frohe Weihnachten.", 9.)), "z")
+
+
 class Own(Base):
     """A sound file of one's own for a line."""
 

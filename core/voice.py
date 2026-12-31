@@ -1,4 +1,5 @@
 """Speak every German line with the voice of its original speaker."""
+import difflib
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import uuid
 import numpy as np
 
 from . import casting, config, timing
-from .checker import Checker, judge
+from .checker import Checker, fold, judge
 from .files import RATE, digest, read_json, read_mono, read_speech, sha, write_json, write_mono
 from .film import SPEECH_RATE
 from .numbers import spoken
@@ -58,10 +59,17 @@ def fresh(line, take):
     return current(line, take) and not take.get("old_voice")
 
 
+def misheard(take):
+    """How far the heard text is from the wanted one. 0: every word was understood and only the ending is unsure."""
+    if take.get("check") == "ending_unclear":
+        return 0.
+    return 2. - difflib.SequenceMatcher(None, fold(take["spec"]["text"]), fold(take.get("heard") or ""), autojunk=False).ratio()
+
+
 def ranked(line, takes):
-    """Best take first. An own recording always wins, takes without a score come last."""
+    """Best take first. An own recording always wins, takes without a score come last, the best understood of them first."""
     ready = [t for t in takes.values() if fresh(line, t) and t["status"] == "ready"]
-    return sorted(ready, key=lambda t: (t["spec"]["model"] != OWN, t.get("score") is None, t.get("score") or 0, t["id"]))
+    return sorted(ready, key=lambda t: (t["spec"]["model"] != OWN, t.get("score") is None, misheard(t) if t.get("score") is None else t["score"], t["id"]))
 
 
 def numbered(film, line, takes):

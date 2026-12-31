@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- If no take of a line passes the check, the best understood one is used. Before, the choice among them was arbitrary, so a garbled take could win over one in which every word was understood.
+
 ## 1.5.3
 
 - Shouts keep more of their loudness. A line that is clearly louder than the scene and also higher than the usual voice of its speaker gets up to 3 dB more.

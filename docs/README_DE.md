@@ -1,6 +1,6 @@
 # Movie Translator für ComfyUI
 
-**Version 1.5.3 · Synchronisiert Filme auf Deutsch · Acht Nodes · GPL-3.0-only** · [English](../README.md)
+**Version 1.6.0 · Synchronisiert Filme auf Deutsch · Acht Nodes · GPL-3.0-only** · [English](../README.md)
 
 Der Workflow gibt einem Filmausschnitt eine deutsche Tonspur, vollständig auf dem eigenen Rechner. Jeder Satz wird übersetzt, mit der geklonten Stimme der Originalfigur gesprochen und passend zur Mundbewegung eingesetzt. Musik, Geräusche und Bild bleiben unverändert.
 
@@ -14,7 +14,7 @@ Der Workflow gibt einem Filmausschnitt eine deutsche Tonspur, vollständig auf d
 
 - **Figuren erkennen.** Mehrere Personen in einer Szene behalten jeweils ihre eigene Stimme.
 - **Dialoge übersetzen, nicht Wörter.** Ein lokales Sprachmodell kennt die umliegende Szene und schreibt Sätze, die man auf Deutsch so sagen würde.
-- **Ohne englischen Akzent sprechen.** Die Stimme stammt aus dem Originalton. Training oder eigene Aufnahmen sind nicht nötig.
+- **Ohne englischen Akzent sprechen.** Die Stimme stammt aus dem Originalton. Training oder eigene Aufnahmen sind nicht nötig. Bleibt bei einer Person mit sehr wenig Sprache ein Akzent, zeigt eine deutsche Grundstimme die Aussprache.
 - **Zum Bild passen.** Sätze beginnen mit der Mundbewegung, werden behutsam im Tempo angepasst und nie abgeschnitten. Zu lange Sätze werden gekürzt und neu gesprochen.
 - **Sich selbst prüfen.** Ein zweites Modell hört jede Aufnahme ab. Der Bericht nennt nur Sätze, die man anhören sollte.
 - **Weiterarbeiten.** Wird ein Satz geändert, wird nur dieser Satz neu gesprochen.
@@ -64,6 +64,10 @@ Zwei Halte mit derselben Seite: **05** zeigt den erkannten Originaltext, **07** 
 
 - *Stimme*: Proben anhören und ankreuzen. Ein Häkchen gilt sofort und bestimmt nur den Klang. Ohne eigene Auswahl bleibt die automatische Probe.
 - *Sätze*: Sätze anklicken und einer anderen Person geben, oder den Text ändern. Das ändert keine Stimmprobe.
+- *Kurze Passagen*: Hat eine Person weniger als 9 Sekunden saubere Sprache, vergleicht das Programm Stimme und Gesicht mit allen Personen, die es aus längeren Passagen kennt. Passt es eindeutig, gehören die Sätze automatisch zu dieser Person. *Zurücksetzen* macht das rückgängig. Bei Unsicherem steht auf der Seite, wer ähnlich klingt.
+- *Art der Stimme*: Ab 9 Sekunden sauberer Originalsprache spricht eine Person mit der Originalstimme. Darunter prüft das Programm, ob die Originalstimme deutsch klingt. Nur bei einem Akzent zeigt eine deutsche Grundstimme Aussprache und Stimmung, der Klang kommt weiter vom Original. Je Person lässt sich beides festlegen.
+- Ist genug Originalsprache da, aber weniger als 6 Sekunden angekreuzt, warnt die Seite vor dem Weitermachen.
+- *Zeile teilen*: Stecken zwei Personen in einer Zeile, unter *Text ändern* auf das erste Wort der zweiten Person klicken. Beide Teile werden neu übersetzt.
 - Ein geänderter Originaltext wird neu übersetzt, alle anderen Sätze bleiben. Deutsche Texte, die von Hand geändert wurden, werden nie überschrieben. **07** weist dann darauf hin.
 - Deutsche Texte haben eine Mindest- und eine Höchstlänge, geschätzt aus der verfügbaren Sprechzeit.
 - *Zurücksetzen* gilt nur für die gewählte Person: Proben, Zuordnungen und die Texte dieser Seite.
@@ -98,7 +102,7 @@ Im Ordner `review` liegt je Satz eine Hördatei: zuerst das Original, dann T1, T
 - Zielsprache **Deutsch**
 - Die Zeit richtet sich nach dem Mund, die Lippen formen aber weiterhin die Originallaute.
 - Figuren mit weniger als 0,4 Sekunden sauberer Sprache behalten den Originalton. Gleichzeitiges Sprechen wird nicht getrennt.
-- Akzent und Stimmung einer Stimmprobe können sich auf die deutsche Stimme übertragen. Eine andere Probe unter **05** oder **07** hilft.
+- Akzent und Stimmung einer Stimmprobe können sich auf die deutsche Stimme übertragen. Eine andere Probe oder die deutsche Grundstimme unter **05** oder **07** hilft.
 - Übersetzung, Figurenerkennung und Gefühl können danebenliegen. Vor der Weitergabe bitte ansehen.
 
 Entwickelt unter Windows 11 mit NVIDIA RTX 4000 Ada Generation Laptop GPU (12 GB) und 64 GB RAM. Andere Systeme sind nicht geprüft.

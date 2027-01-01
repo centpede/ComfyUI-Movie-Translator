@@ -7,18 +7,20 @@ import threading
 
 import numpy as np
 
-from . import config, faces, timing
+from . import base, config, faces, timing
 from .files import digest, read_json, read_speech, write_json
 from .film import SPEECH_RATE
-from .plan import edit_german, edit_original, load_plan, move_lines, save_plan
+from .plan import edit_german, edit_original, join_line, load_plan, move_lines, save_plan, split_line
 
 VERSION = 1
-PAGE = 3                 # what casting.json contains. An older one is made again when the page opens.
+PAGE = 5                 # what casting.json contains. An older one is made again when the page opens.
 WIDTH, STEP = 640, .5    # pictures: width in pixels, one every half second
 OFFERED = 10             # samples per speaker
 SHORTEST = 1.5           # seconds, shorter lines are offered only if there is nothing else
 PORTRAITS, APART = 4, 60 # pictures per person, and seconds between them if possible
 LONGEST = 12             # seconds of several samples together
+LEAST = 6                # seconds a chosen sample needs for the original voice
+VOICES = "original", "base"
 
 
 # ---------- Clean lines ----------
@@ -52,6 +54,25 @@ def automatic(pool):
     return sorted(chosen, key=lambda r: r["id"])
 
 
+def enough():
+    """Seconds of clean speech a person needs to speak with the original voice. 0: everybody does."""
+    return config.settings().get("original_voice_seconds", 0) if base.voices() else 0
+
+
+def voice_of(film, rows, lines, speaker, choice=None, mode=None):
+    """"original", "base" (see base.py) or "try": the original voice, and a base voice only if that has an accent.
+    What the user has set for this person comes first."""
+    needed = enough()
+    if mode in VOICES and base.voices():
+        return mode
+    if not needed:
+        return "original"
+    if sum(n for n, *_ in own(film, rows, lines, speaker)) < needed * SPEECH_RATE:
+        return "try"
+    short = choice and sum(b - a for a, b in choice["spans"]) < min(LEAST, needed) * SPEECH_RATE
+    return "try" if short else "original"
+
+
 # ---------- Confirmed samples ----------
 STEPS = "original", "german"        # the page before the translation, and the one after it
 _LOCK = threading.Lock()
@@ -60,7 +81,7 @@ _LOCK = threading.Lock()
 def load_choices(film):
     """asked: {step: key of the recognition it was confirmed for}, names: [key, {speaker: name}], choices: samples"""
     path = film.folder / "voices.json"
-    return dict(dict(asked={}, names=[None, {}], choices=[]), **(read_json(path) if path.is_file() else {}))
+    return dict(dict(asked={}, names=[None, {}], modes=[None, {}], choices=[]), **(read_json(path) if path.is_file() else {}))
 
 
 def confirmed(film, rows, lines):
@@ -93,11 +114,17 @@ def names_of(film, chosen):
     return {**{s: c["name"] for s, c in chosen.items()}, **(names if key == film.analysis["key"] else {})}
 
 
+def modes_of(film):
+    """{speaker: "original" or "base"}, only where the user has decided it. Valid for the numbers of one recognition."""
+    key, modes = load_choices(film)["modes"]
+    return modes if key == film.analysis["key"] else {}
+
+
 def state(film, plan=None):
     """Changes whenever something the page can edit has changed, so an outdated page cannot overwrite it."""
     lines = (plan or load_plan(film))["lines"]
     known = load_choices(film)
-    return digest([film.analysis["key"], known["choices"], known["names"], [[s["id"], s["speaker"], s["original"], s["german"], s["status"],
+    return digest([film.analysis["key"], known["choices"], known["names"], known["modes"], [[s["id"], s["speaker"], s["original"], s["german"], s["status"],
                    s.get("moved_from"), s.get("original_from"), s.get("german_from"), s.get("stale")] for s in lines]])[:16]
 
 
@@ -109,13 +136,13 @@ def save(film, data):
     """Bring the project to the state of the page. Whatever the page does not name goes back to where it was before.
 
     {"state": ..., "who": {line: speaker}, "original": {line: text}, "german": {line: text},
-     "voices": {speaker: [sample]}, "names": {speaker: name}, "done": step or null}"""
+     "voices": {speaker: [sample]}, "names": {speaker: name}, "modes": {speaker: "original" or "base"}, "done": step or null}"""
     with _LOCK:
         return _save(film, data)
 
 
 def _save(film, data):
-    fields = ("who", "original", "german", "voices", "names")
+    fields = ("who", "original", "german", "voices", "names", "modes")
     if not isinstance(data, dict) or any(not isinstance(data.get(f), dict) for f in fields) or data.get("done") not in (None, *STEPS):
         raise ValueError("Invalid data")
     plan, rows = load_plan(film), film.analysis["segments"]
@@ -127,6 +154,8 @@ def _save(film, data):
     speakers = {s["speaker"] for s in plan["lines"]} | {r["speaker"] for r in rows}
     if any(s not in speakers and not re.fullmatch(r"S\d{2,4}", s) for s in data["who"].values()):
         raise ValueError("Unknown speaker")
+    if any(m not in VOICES for m in data["modes"].values()):
+        raise ValueError("Unknown kind of voice")
     texts = {f: {n: " ".join(t.split()) for n, t in data[f].items()} for f in ("original", "german")}
     for n, text in texts["original"].items():
         if not 1 <= len(text) <= 400:
@@ -160,8 +189,57 @@ def _save(film, data):
     save_plan(film, plan)
     key = film.analysis["key"]
     asked = dict(known["asked"], **({data["done"]: key} if data.get("done") else {}))
-    write_json(film.folder / "voices.json", dict(asked=asked, names=[key, names], choices=choices))
+    write_json(film.folder / "voices.json", dict(asked=asked, names=[key, names], modes=[key, data["modes"]], choices=choices))
     return state(film, plan)
+
+
+# ---------- Two people in one line ----------
+SHORTEST_HALF = .2       # seconds
+
+
+def halves(row, k, number):
+    """The row before and from word k on. Cut in the middle of the pause between both words."""
+    words, at = row["words"], 0
+    if not isinstance(k, int) or isinstance(k, bool) or not 0 < k < len(words):
+        raise ValueError("Unknown word")
+    for w in words[:k + 1]:
+        found = row["text"].find(w["word"], at)
+        if found < 0:
+            raise ValueError("The words of this line are not clear enough to split it")
+        start, at = found, found + len(w["word"])
+    texts = row["text"][:start].strip(), row["text"][start:].strip()
+    cut = round((words[k - 1]["end"] + words[k]["start"]) / 2 * SPEECH_RATE)
+    if min(cut - row["start_sample"], row["end_sample"] - cut) < SHORTEST_HALF * SPEECH_RATE:
+        raise ValueError("One half would be too short")
+    return [dict(row, text=texts[0], end_sample=cut, end=cut / SPEECH_RATE, words=words[:k], whole=row),
+            dict({n: v for n, v in row.items() if n != "whole"}, id=number, text=texts[1], start_sample=cut, start=cut / SPEECH_RATE, words=words[k:])]
+
+
+def divide(film, data):
+    """{"state": ..., "line": number, "word": first word of the second person, or null to put both halves together again}"""
+    with _LOCK:
+        plan, analysis = load_plan(film), film.analysis
+        if not isinstance(data, dict) or data.get("state") != state(film, plan):
+            raise Outdated("outdated")
+        rows, number = analysis["segments"], data.get("line")
+        i = next((i for i, r in enumerate(rows) if r["id"] == number), None)
+        if i is None:
+            raise ValueError("Unknown line")
+        if data.get("word") is None:
+            whole = rows[i].get("whole")
+            if not whole:
+                raise ValueError("This line was not split")
+            gone = {r["id"] for r in rows if r["id"] != number and whole["start_sample"] <= r["start_sample"] < whole["end_sample"]}
+            rows = [whole if r["id"] == number else r for r in rows if r["id"] not in gone]
+            join_line(plan, rows, number, gone)
+        else:
+            parts = halves(rows[i], data["word"], max(r["id"] for r in rows) + 1)
+            rows = [*rows[:i], *parts, *rows[i + 1:]]
+            split_line(plan, rows, number, parts)
+        analysis = dict(analysis, segments=rows)
+        write_json(film.folder / "analysis.json", analysis)
+        save_plan(film, plan)
+        return state(film, plan)
 
 
 def waiting(film, step="german"):
@@ -295,12 +373,14 @@ def cast(film, tick=lambda: None, progress=lambda done, total: None):
     folder, who = film.folder / "casting", {s["id"]: s["speaker"] for s in plan["lines"]}
     row_of = {r["id"]: r for r in rows}
     owner = moments(rows)
+    for n in {*seen, *(int(n) for n in table[:, 0])} - set(owner):       # the pictures are older than a split line
+        owner[n] = min(rows, key=lambda r: max(r["start"] - n * STEP, n * STEP - r["end"]))["id"]
     owners = [owner[int(n)] for n in table[:, 0]]
     groups, person = faces.assign(table[:, 16:], owners, who)
     chosen, x = confirmed(film, rows, plan["lines"]), read_speech(film.speech)
     for old in folder.glob("person_*.jpg"):
         old.unlink()
-    names, people, extra = names_of(film, chosen), [], []
+    names, modes, people, extra = names_of(film, chosen), modes_of(film), [], []
     good, facts = {n for _, n, _ in clean(film, rows, set(who))}, {}
     face_of = {}             # whose face is the largest in the picture of a line
     for i in sorted(range(len(table)), key=lambda i: table[i, 4]):
@@ -347,7 +427,7 @@ def cast(film, tick=lambda: None, progress=lambda done, total: None):
             cx, cy = min(max(left + wide / 2, half), w - half), min(max(top + high / 2, half), h - half)
             (folder / f"person_{len(people)}_{k}.jpg").write_bytes(jpeg(raw, tuple(int(v) for v in (cx - half, cy - half, cx + half, cy + half))))
             shown.append(f"person_{len(people)}_{k}.jpg")
-        people.append(dict(speaker=speaker, name=names.get(speaker, ""), portraits=shown,
+        people.append(dict(speaker=speaker, name=names.get(speaker, ""), mode=modes.get(speaker), portraits=shown,
                            twins=sorted(s for s, g in person.items() if s != speaker and g == person.get(speaker)),
                            selected=[f"{a}-{b}" for a, b in fixed]))
     lines = []
@@ -359,9 +439,13 @@ def cast(film, tick=lambda: None, progress=lambda done, total: None):
         lines.append(dict(id=s["id"], key=f"{r['start_sample']}-{r['end_sample']}", start=r["start"], samples=r["end_sample"] - r["start_sample"],
                           speaker=speaker, speaker_from=s.get("moved_from", speaker), original=s["original"], original_from=s.get("original_from", s)["original"],
                           german=s["german"], german_from=s.get("german_from", s)["german"], limits=[least, easy, most], stale=bool(s.get("stale")), by_hand=s["by_hand"],
-                          kept=s["status"] == "original", clean=s["id"] in good, offered=fact["offered"], high=fact["high"], box=fact["box"], other=other,
+                          words=[w["word"] for w in r["words"]], split="whole" in r, kept=s["status"] == "original", clean=s["id"] in good, offered=fact["offered"], high=fact["high"], box=fact["box"], other=other,
                           picture=fact["picture"] if fact["picture"] is not None else int(table[there[other], 0]) if other else picture_of.get(s["id"])))
-    data = dict(page=PAGE, film=film.project["source"]["name"], longest=LONGEST, faces=problem is None, state=state(film, plan),
+    alike = film.folder / "known.json"
+    alike = read_json(alike) if alike.is_file() else {}
+    for p in people:
+        p["like"] = alike.get("like", {}).get(p["speaker"]) if alike.get("key") == film.analysis["key"] else None
+    data = dict(page=PAGE, film=film.project["source"]["name"], longest=LONGEST, least=min(LEAST, enough()), enough=enough(), base=bool(base.voices()), faces=problem is None, state=state(film, plan),
                 taken=sorted({r["speaker"] for r in rows} | {s["speaker"] for s in lines} | {s["speaker_from"] for s in lines}),
                 stamp=digest([film.analysis["key"], sorted(who.items())])[:10], people=people, lines=lines, extra=extra)
     write_json(folder / "casting.json", data)

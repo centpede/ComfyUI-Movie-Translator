@@ -52,6 +52,8 @@ The list on the left shows all people, the right side only the one you have chos
 The page follows the language of the browser, German or English. The pictures show it in German.
 
 - *Voice*: every person speaks with 6 to 10 seconds of original sound. Listen and tick what you like, up to 12 seconds. Lines you do not tick are spoken as usual. Without a choice the sample is automatic.
+- *Kind of voice*: see [Short voice samples](#short-voice-samples). The page warns before it continues if there is enough speech of a person, but less than 6 seconds are ticked.
+- *Split line*: if two people ended up in one line, open *Edit text* and click the first word of the second person. Both parts are translated again. *Join parts* takes it back. If the line was part of a voice sample, that person is spoken again.
 - *Lines*: click lines to give them to another person, hold Shift for several. *Merge* joins two numbers of the same person. Neither changes the voice of the person who receives them.
 - *Edit text* in **05** corrects what was recognized. Only this line is translated again. If its German text was written by hand, it stays, and **07** marks the line.
 - *Edit text* in **07** corrects the translation. The allowed length is an estimate from the time the line has. A text within the limits can still turn out too long when it is spoken. The report under **08** and **09** names such lines.
@@ -62,6 +64,23 @@ The page follows the language of the browser, German or English. The pictures sh
 - *confirm* off: no stop. What you have changed before stays in use.
 
 The face search only compares pictures within this film. It does not know who anybody is, and often somebody can be seen who does not speak. Listen before you confirm.
+
+## Short passages of a known person
+
+The recognition sometimes takes a few short lines for a new person. After the recognition, the program compares everybody with less than 9 seconds of clean speech with the people it knows from longer passages, before and after in the film. Such lines are given to a known person if the voice clearly fits, or if the voice fits best and the face of this person is seen in at least half of the lines. On the page they count as moved, and *Reset to default* takes that back.
+
+Uncertain cases stay separate, and the page says who sounds alike. A single word says little about a voice, so without the face it stays on its own. This happens once per recognition, never in a film that was already checked by hand or spoken. Corrected lines stay as they are.
+
+## Short voice samples
+
+A very short sample often carries the accent of the original language into the German voice. So the amount of clean speech of each person in the whole film decides:
+
+- **9 seconds or more:** the original voice, as before. Finished takes stay valid.
+- **Less:** the person first speaks with the original voice. The model that checks the takes also tells which language it hears. If more than a quarter of the words of a person do not sound German or are not understood, the whole person is spoken again after a German base voice. `takes/accents.json` in the folder of the film remembers this, delete it to try again.
+
+With a base voice, for every line the phrase that best matches pitch and force of the original line is chosen, followed by the original line itself for its mood. The sound of the voice still comes from the person. Such lines get at least three takes, and the one closest to the original line wins. If none is understood, other base voices are tried and finally the original voice alone.
+
+Change the limit with `original_voice_seconds` in `config.json`. `0` switches the base voices off. On the page, each person can be set to one kind of voice. The base voices are in `base_voices/de`: ten men, ten women, ten boys and ten girls of different ages, each with four short sentences in four moods. They are synthetic, and nothing has to be installed for them. Without that folder everybody keeps the original voice.
 
 ## Decisions
 

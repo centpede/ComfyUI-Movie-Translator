@@ -7,7 +7,7 @@ PACKAGE = Path(__file__).resolve().parents[1]
 COMFY = PACKAGE.parents[1]
 MODELS = COMFY / "models"
 KEYS = ("ffmpeg", "ffprobe", "audiocpp_cli", "moss_model", "aligner_model", "checker_model", "confucius_dir",
-        "ollama_url", "device")
+        "ollama_url", "device", "original_voice_seconds")
 
 
 def output_root():
@@ -30,6 +30,7 @@ def settings():
         confucius_dir=str(COMFY / "tools/Confucius4-TTS"),
         ollama_url="http://127.0.0.1:11434",
         device="cuda",
+        original_voice_seconds=9,      # people with less clean speech get a German base voice, 0: nobody does
     )
     path = PACKAGE / "config.json"
     if path.exists():
@@ -40,7 +41,10 @@ def settings():
         unknown = set(own) - set(KEYS)
         if unknown:
             raise ValueError(f"Unknown entries in config.json: {', '.join(sorted(unknown))}")
-        values.update({k: v for k, v in own.items() if v})
+        values.update({k: v for k, v in own.items() if v or k == "original_voice_seconds" and v == 0})
+    enough = values["original_voice_seconds"]
+    if isinstance(enough, bool) or not isinstance(enough, (int, float)) or not 0 <= enough <= 600:
+        raise ValueError("config.json: original_voice_seconds must be a number from 0 to 600")
     return values
 
 

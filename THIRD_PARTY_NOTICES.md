@@ -1,6 +1,6 @@
 # Third-party components
 
-This repository contains only the nodes, the workflow, helper scripts and documentation. It ships no models and no third-party program code. The components below are installed separately and keep their own terms.
+This repository contains only the nodes, the workflow, helper scripts and documentation. It ships no models and no third-party program code. It does contain forty short German recordings in `base_voices/de`. They are synthetic, made from written descriptions with [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign), Apache-2.0, and copy no real person. The components below are installed separately and keep their own terms.
 
 - [ComfyUI](https://github.com/Comfy-Org/ComfyUI) · host application, GPL-3.0
 - [ComfyUI-MelBandRoFormer](https://github.com/kijai/ComfyUI-MelBandRoFormer) · voice separation nodes. The repository contains no license file at the time of writing.

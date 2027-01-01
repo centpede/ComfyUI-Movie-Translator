@@ -101,10 +101,18 @@ def register():
             return web.json_response(dict(error="busy"), status=409)
         return web.json_response(dict(state=casting.save(film_of(request.match_info["film"]), body)))
 
+    def divide(request, body):
+        if request.content_type != "application/json":
+            raise ValueError("JSON expected")
+        if PromptServer.instance.prompt_queue.currently_running:
+            return web.json_response(dict(error="busy"), status=409)
+        return web.json_response(dict(state=casting.divide(film_of(request.match_info["film"]), body)))
+
     routes.get("/movie_translator/find")(answer(which))
     routes.get(base + "/page")(answer(page))
     routes.get(base + "/data")(answer(data))
     routes.get(base + "/picture/{name}")(answer(picture))
     routes.get(base + "/sound/{key}")(answer(sound))
     routes.post(base + "/save")(answer(save))
+    routes.post(base + "/split")(answer(divide))
     return True

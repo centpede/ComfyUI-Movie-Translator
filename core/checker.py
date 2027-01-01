@@ -94,16 +94,36 @@ class Checker:
             import torch
             torch.cuda.empty_cache()
 
-    def _hear(self, x, rate):
-        import torch
+    def _request(self, x, rate, language=None):
         if rate != SPEECH_RATE:
             # The judging limits were calibrated with this resampler. Another one changes what is heard in unclear takes.
             x = soxr.resample(x, rate, SPEECH_RATE, quality="HQ")
         x = (x / max(1., float(np.abs(x).max(initial=0.)))).astype(np.float32)
-        inputs = self.processor.apply_transcription_request(audio=x, language="German").to(self.model.device, self.model.dtype)
+        return self.processor.apply_transcription_request(audio=x, **(dict(language=language) if language else {})).to(self.model.device, self.model.dtype)
+
+    def _hear(self, x, rate):
+        import torch
+        inputs = self._request(x, rate, "German")
         with torch.inference_mode():
             tokens = self.model.generate(**inputs, max_new_tokens=128, do_sample=False)
         return self.processor.batch_decode(tokens[:, inputs["input_ids"].shape[1]:], skip_special_tokens=True)[0].strip()
+
+    def german(self, path):
+        """How German a take sounds: log odds of German against the next best language the model would name. An accent makes it negative."""
+        import torch
+        x, rate = sf.read(str(path), dtype="float32")
+        inputs = self._request(x, rate)
+        # The model starts its answer with "language German". The first word is given, the second one is what it thinks.
+        start, name = (self.processor.tokenizer(t, add_special_tokens=False)["input_ids"] for t in ("language", "language German"))
+        more = torch.tensor([start], device=self.model.device)
+        inputs["input_ids"] = torch.cat([inputs["input_ids"], more], 1)
+        if "attention_mask" in inputs:
+            inputs["attention_mask"] = torch.cat([inputs["attention_mask"], torch.ones_like(more, dtype=inputs["attention_mask"].dtype)], 1)
+        with torch.inference_mode():
+            odds = self.model(**inputs).logits[0, -1].float().cpu().numpy().copy()
+        german = float(odds[name[len(start)]])
+        odds[name[len(start)]] = -np.inf
+        return round(german - float(odds.max()), 1)
 
     def __call__(self, path, expected):
         """What was heard, and what was heard in the last moments alone."""

@@ -18,7 +18,8 @@ nav button{display:grid;grid-template-columns:52px minmax(0,1fr);gap:2px 12px;wi
 nav button:hover{background:#232126}nav button[aria-current=true]{background:#3a363e}
 nav b{font-weight:600;display:block;line-height:1.25;overflow-wrap:anywhere}
 .f{width:52px;aspect-ratio:1;object-fit:cover;border-radius:4px;display:grid;place-items:center;background:#35323a;color:#cfcac4;font-size:15px;font-weight:600}
-nav small{display:block;line-height:1.3}nav .my{color:#ffa79c}
+nav small{display:block;line-height:1.3}nav .my{color:#ffa79c}nav .ba{color:#9fc6ee}
+.kd{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 24px;background:#232126}.kd p{flex:1 1 300px}.kd.wa{background:#4a2f1c}.wd{display:flex;flex-wrap:wrap;gap:6px}.wd button{min-height:36px;padding:3px 10px}
 /* gewählte Person */
 main{display:grid;grid-template-rows:auto auto minmax(0,1fr);overflow:hidden}
 .top{display:grid;grid-template-columns:132px minmax(0,1fr);gap:20px;padding:18px 24px 14px}
@@ -79,6 +80,14 @@ const T=de?{
  joinask:s=>`<b>${s} ist dieselbe Person wie:</b>`,twin:s=>`Gleiches Gesicht wie ${s}.`,merge:'Zusammenlegen',voice:'Stimme',talk:k=>`Sätze (${k})`,
  lost:s=>` Darunter war eine angehakte Probe von ${s}, sie zählt dort nicht mehr.`,merged:(a,b)=>`${a} gehört jetzt zu ${b}.`,given:(k,s)=>`${n(k,'Satz','Sätze')} an ${s} gegeben.`,resetdone:s=>`${s} ist zurückgesetzt: Proben, Zuordnungen und Texte. Der Name bleibt.`,
  one:'Eine Probe braucht jede Stimme. Hak einfach die andere an.',autoagain:s=>`${s} nutzt wieder die automatische Auswahl.`,changed:s=>`Stimme von ${s} geändert.`,out:(l,m)=>` Dafür abgewählt: ${l}, denn mehr als ${m} Sekunden sind nicht möglich.`,
+ kinds:{'':'Automatisch entscheiden',original:'Immer Originalstimme',base:'Immer deutsche Grundstimme'},kindL:'Art der Stimme',based:'Deutsche Grundstimme',tried:'Akzent wird geprüft',like:(a,b)=>`<b>${a} klingt ähnlich wie ${b}</b>, sicher ist das nicht. Wenn es dieselbe Person ist: „Mit anderer Person zusammenlegen“.`,
+ why:{few:(t,e)=>`<b>Originalstimme, mit Prüfung:</b> nur ${t} s saubere Originalsprache, unter ${e} s kann ein Akzent entstehen. Klingt das Ergebnis nicht deutsch, hilft eine deutsche Grundstimme.`,small:(t,a,l)=>`<b>Zu wenig ausgewählt:</b> ${t} s, vorhanden sind ${a} s. Ab ${l} s spricht die Person mit der Originalstimme, darunter kann ein Akzent entstehen. Dann hilft eine deutsche Grundstimme.`,
+  enough:t=>`<b>Originalstimme:</b> ${t} s saubere Originalsprache reichen aus.`,original:(t,l)=>`<b>Originalstimme</b>, von dir festgelegt.${l?` Bei nur ${t} s kann ein Akzent zu hören sein.`:''}`,base:()=>'<b>Deutsche Grundstimme</b>, von dir festgelegt.'},
+ basehint:'Die Grundstimme zeigt nur Aussprache und Stimmung. Der Klang kommt weiter von der Person.',kindset:(s,k)=>`${s}: ${k}.`,
+ short:'<b>Zu kurze Stimmproben.</b> Von diesen Personen gibt es genug Originalsprache, ausgewählt ist aber sehr wenig:',shortone:(s,t,a)=>`${s}: ${t} von ${a} s`,shortsay:'Noch nicht weiter: Bitte die kurzen Stimmproben ansehen.',
+ allauto:'Automatisch auswählen',anyway:'Trotzdem weiter',autodone:'Kurze Auswahl durch die automatische ersetzt.',
+ cut:'Zeile teilen',cutask:'Zwei Personen in einer Zeile? Klick auf das erste Wort der zweiten Person:',cuthint:'Beide Teile werden neu übersetzt. „Rückgängig“ gilt danach nur für spätere Änderungen.',cutdone:i=>`Zeile ${i} ist geteilt. Gib jetzt den Teil mit der anderen Stimme der richtigen Person.`,
+ glue:'Teile zusammenfügen',glued:i=>`Zeile ${i} ist wieder zusammengefügt.`,empty:'(wird noch übersetzt)',
  undo:'Rückgängig',undone:t=>'Rückgängig gemacht: '+t,shut:'Schließen',next:'Speichern und weiter',nothingyet:'Alles steht auf automatisch.',
  total:(v,m,x)=>[v&&n(v,'Stimme selbst gewählt','Stimmen selbst gewählt'),m&&n(m,'Satz umgehängt','Sätze umgehängt'),x&&n(x,'Text geändert','Texte geändert')].filter(Boolean).join(', '),
  noface:'Gesichter wurden nicht gesucht, deshalb gibt es hier nur Szenenbilder.',busy:'ComfyUI arbeitet noch.',outdated:'Der Film wurde inzwischen an anderer Stelle geändert. Bitte die Seite schließen und neu öffnen.',fail:m=>'Noch nicht gespeichert: '+m,nosound:'Der Ton konnte nicht abgespielt werden.',load:m=>'Die Seite konnte nicht geladen werden: '+m,gone:'keine Verbindung zu ComfyUI.'
@@ -97,6 +106,14 @@ const T=de?{
  joinask:s=>`<b>${s} is the same person as:</b>`,twin:s=>`Same face as ${s}.`,merge:'Merge',voice:'Voice',talk:k=>`Lines (${k})`,
  lost:s=>` One of them was a ticked sample of ${s}, it does not count there anymore.`,merged:(a,b)=>`${a} now belongs to ${b}.`,given:(k,s)=>`${n(k,'line','lines')} given to ${s}.`,resetdone:s=>`${s} was reset: samples, assignments and texts. The name stays.`,
  one:'Every voice needs a sample. Simply tick the other one.',autoagain:s=>`${s} uses the automatic choice again.`,changed:s=>`Voice of ${s} changed.`,out:(l,m)=>` Unticked for this: ${l}, because more than ${m} seconds are not possible.`,
+ kinds:{'':'Decide automatically',original:'Always the original voice',base:'Always a German base voice'},kindL:'Kind of voice',based:'German base voice',tried:'Checked for an accent',like:(a,b)=>`<b>${a} sounds like ${b}</b>, but this is not certain. If it is the same person: “Merge with another person”.`,
+ why:{few:(t,e)=>`<b>Original voice, with a check:</b> only ${t} s of clean original speech, below ${e} s there may be an accent. If the result does not sound German, a German base voice helps.`,small:(t,a,l)=>`<b>Too little chosen:</b> ${t} s, there are ${a} s. From ${l} s on, this person speaks with the original voice, below that there may be an accent. Then a German base voice helps.`,
+  enough:t=>`<b>Original voice:</b> ${t} s of clean original speech are enough.`,original:(t,l)=>`<b>Original voice</b>, set by you.${l?` With only ${t} s there may be an accent.`:''}`,base:()=>'<b>German base voice</b>, set by you.'},
+ basehint:'The base voice only shows pronunciation and mood. The sound still comes from the person.',kindset:(s,k)=>`${s}: ${k}.`,
+ short:'<b>Voice samples too short.</b> There is enough original speech of these people, but very little of it is chosen:',shortone:(s,t,a)=>`${s}: ${t} of ${a} s`,shortsay:'Not continued yet: please look at the short voice samples.',
+ allauto:'Choose automatically',anyway:'Continue anyway',autodone:'Short choices replaced by the automatic one.',
+ cut:'Split line',cutask:'Two people in one line? Click the first word of the second person:',cuthint:'Both parts are translated again. After that, “Undo” only covers later changes.',cutdone:i=>`Line ${i} was split. Now give the part with the other voice to the right person.`,
+ glue:'Join parts',glued:i=>`Line ${i} is in one piece again.`,empty:'(not translated yet)',
  undo:'Undo',undone:t=>'Undone: '+t,shut:'Close',next:'Save and continue',nothingyet:'Everything is automatic.',
  total:(v,m,x)=>[v&&n(v,'voice chosen','voices chosen'),m&&n(m,'line moved','lines moved'),x&&n(x,'text changed','texts changed')].filter(Boolean).join(', '),
  noface:'Faces were not searched, so there are only pictures of the scenes.',busy:'ComfyUI is still working.',outdated:'The film was changed elsewhere in the meantime. Please close and reopen this page.',fail:m=>'Not saved yet: '+m,nosound:'The sound could not be played.',load:m=>'The page could not be loaded: '+m,gone:'no connection to ComfyUI.'};
@@ -124,6 +141,12 @@ const offers=p=>{const mine=all(p),own=mine.filter(l=>!moved(l)),a=auto(p),s=S.s
  return{list:[...new Set([...base,...mine.filter(l=>s.includes(l.id)),...(extra?rest:[])])].sort((x,y)=>x.t-y.t),rest}};
 const chosen=p=>{const s=(S.sel[p]||[]).filter(i=>owner(byId.get(i))===p);return s.length?s.map(i=>byId.get(i)):null};
 const sum=ls=>ls.reduce((a,l)=>a+l.d,0);
+// The same rules as voice_of() in casting.py
+const pool=p=>{const mine=all(p).filter(l=>l.clean),own=mine.filter(l=>!moved(l));return own.length?own:mine};
+const enough=p=>sum(pool(p))>=D.enough,small=p=>D.enough>0&&enough(p)&&!!chosen(p)&&sum(chosen(p))<D.least;
+const kind=p=>D.base&&S.mode[p]||(!D.enough||enough(p)&&!small(p)?'original':'try');
+const why=p=>{const t=num(sum(pool(p))),c=num(sum(chosen(p)||auto(p)));return S.mode[p]==='base'?T.why.base():S.mode[p]?T.why.original(c,!enough(p)||small(p)):small(p)?T.why.small(c,t,D.least):enough(p)?T.why.enough(t):T.why.few(t,D.enough)};
+const risky=()=>people().map(p=>p.id).filter(p=>small(p)&&S.mode[p]!=='base');
 const file=f=>`picture/${f}?${esc(D.stamp)}`;
 const title=p=>S.name[p]||p,full=p=>S.name[p]?`${S.name[p]} (${p})`:p;
 const pics=p=>PIC.get(p)?.portraits||[];
@@ -131,7 +154,7 @@ const face=(p,cls='f')=>pics(p).length?`<img class="${cls}" src="${file(pics(p)[
 const pic=(l,box)=>`<div class="im">${l.picture==null?'':`<img src="${file(`picture_${String(l.picture).padStart(5,'0')}.jpg`)}" alt="" loading="lazy">`}${box&&l.box?`<i style="left:${+l.box[0]}%;top:${+l.box[1]}%;width:${+l.box[2]}%;height:${+l.box[3]}%"></i>`:''}</div>`;
 // Every change is stored in the project right away. The page always sends its whole state, so nothing can get lost in between.
 let sent='',wait=0,saving=Promise.resolve(),stuck='';
-const body=()=>({who:S.who,original:S.original,german:S.german,names:S.name,voices:Object.fromEntries(Object.entries(S.sel).map(([p,ids])=>[p,ids.map(i=>byId.get(i).key)]))});
+const body=()=>({who:S.who,original:S.original,german:S.german,names:S.name,modes:S.mode,voices:Object.fromEntries(Object.entries(S.sel).map(([p,ids])=>[p,ids.map(i=>byId.get(i).key)]))});
 const send=done=>saving=saving.catch(()=>{}).then(async()=>{clearTimeout(wait);const b=body(),now=JSON.stringify(b);if(now===sent&&!done)return;
  try{const r=await fetch('save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...b,state:D.state,done:done||null})}).catch(()=>{throw Error(T.gone)}),a=await r.json().catch(()=>({}));
   if(!r.ok)throw Error({busy:T.busy,outdated:T.outdated}[a.error]||a.error||r.status);D.state=a.state;sent=now;if(stuck){stuck='';say(total())}}
@@ -143,12 +166,13 @@ const step=(text,work)=>{past.push([JSON.stringify(S),cur,text]);if(past.length>
  marked.clear();ask='';keep();draw();say(text)};
 const say=t=>{$('msg').textContent=t;$('msg').classList.toggle('bad',!!stuck&&t===stuck)};
 const total=()=>T.total(people().filter(p=>chosen(p.id)).length,L.filter(moved).length,L.filter(retold).length)||T.nothingyet;
-const changed=p=>!!chosen(p)||L.some(l=>(moved(l)||retold(l))&&(owner(l)===p||l.s===p));
+const changed=p=>!!chosen(p)||!!S.mode[p]||L.some(l=>(moved(l)||retold(l))&&(owner(l)===p||l.s===p));
 
-const drawNav=()=>{const y=$('nav').scrollTop,x=$('nav').scrollLeft;$('nav').innerHTML=`<h2>${T.head}</h2><p class="q">${T.sub}</p>`+people().map(({id,n:k})=>`<button data-p="${id}" aria-current="${id===cur}">${face(id)}<span><b>${id} ${esc(S.name[id]||'')}</b><small class="c">${T.lines(k)}</small><small class="${chosen(id)?'my':''}">${chosen(id)?T.mine:T.auto}</small></span></button>`).join('');$('nav').scrollTop=y;$('nav').scrollLeft=x};
+const drawNav=()=>{const y=$('nav').scrollTop,x=$('nav').scrollLeft;$('nav').innerHTML=`<h2>${T.head}</h2><p class="q">${T.sub}</p>`+people().map(({id,n:k})=>`<button data-p="${id}" aria-current="${id===cur}">${face(id)}<span><b>${id} ${esc(S.name[id]||'')}</b><small class="c">${T.lines(k)}</small><small class="${chosen(id)?'my':''}">${chosen(id)?T.mine:T.auto}</small>${kind(id)==='base'?`<small class="ba">${T.based}</small>`:D.base&&kind(id)==='try'?`<small class="ba">${T.tried}</small>`:''}</span></button>`).join('');$('nav').scrollTop=y;$('nav').scrollLeft=x};
 const targets=(act,list)=>`<div class="who">${list.map(p=>`<button data-${act}="${p.id}">${face(p.id)}${esc(p.id+' '+(S.name[p.id]||''))}</button>`).join('')}${act==='to'?`<button data-to="new"><span class="f">+</span>${T.fresh}</button>`:''}</div>`;
+const like=()=>{const o=D.people.find(p=>p.speaker===cur)?.like;return o&&people().some(p=>p.id===o)?`<div class="kd wa"><p>${T.like(cur,esc(full(o)))}</p></div>`:''};
 const voice=()=>{const own=chosen(cur),use=own||auto(cur),o=offers(cur),t=sum(use);
- return`<div class="bar"><div class="g"><p>${own?T.picked(num(t),t<6?T.few:t>10.05?T.many:T.good):use.length?T.usual(num(t)):T.none}</p><small>${T.tickhint}</small></div><button data-hear ${use.length?'':'disabled'}>${T.hear}</button></div>
+ return`<div><div class="bar"><div class="g"><p>${own?T.picked(num(t),t<6?T.few:t>10.05?T.many:T.good):use.length?T.usual(num(t)):T.none}</p><small>${T.tickhint}</small></div><button data-hear ${use.length?'':'disabled'}>${T.hear}</button></div>${like()}${D.base&&use.length?`<div class="kd ${small(cur)&&S.mode[cur]!=='base'?'wa':''}"><p>${why(cur)}${kind(cur)!=='original'?`<br><small>${T.basehint}</small>`:''}</p><select id="kind" aria-label="${T.kindL}">${Object.entries(T.kinds).map(([k,t])=>`<option value="${k}" ${(S.mode[cur]||'')===k?'selected':''}>${t}</option>`).join('')}</select></div>`:''}</div>
  <div class="list"><ul>${o.list.map(l=>`<li class="${use.includes(l)?'on':''}"><input type="checkbox" id="v${l.id}" data-v="${l.id}" ${use.includes(l)?'checked':''}>${pic(l,!moved(l))}<label for="v${l.id}"><p>${esc(S.original[l.id]??l.original_from)}</p><small>${[clock(l.t),num(l.d)+' s',D.faces&&!moved(l)&&!l.box&&T.hidden,l.high&&T.high,moved(l)&&T.from(esc(full(l.s)))].filter(Boolean).join(' · ')}</small></label>${play(l)}</li>`).join('')}</ul>${o.rest.length||extra?`<button class="more" data-extra>${extra?T.less:T.rest(o.rest.length)}</button>`:''}</div>`};
 const play=l=>`<button class="pl" data-a="${l.id}" aria-label="${T.play}, ${clock(l.t)}">${PL}</button>`;
 const other=l=>l.other&&l.other!==cur&&!moved(l);
@@ -158,9 +182,9 @@ const talk=()=>{const mine=linesOf(cur),ls=shown(),k=mine.filter(l=>other(l)).le
  :`<div class="bar"><div class="g"><p>${T.wrong}</p><small>${T.wronghint}</small></div><select id="only" aria-label="${T.filter}"><option value="all">${T.all(mine.length)}</option><option value="other">${T.other(k)}</option><option value="moved">${T.movedto(m)}</option><option value="text">${T.retold(x)}</option>${z&&!ORIG?`<option value="old">${T.old(z)}</option>`:''}</select><input type="search" id="find" placeholder="${T.search}" aria-label="${T.search}" value="${esc(find)}" size="12"></div>`}</div>
  <div class="list ln"><ul id="rows">${rows(ls)}</ul></div>`};
 const count=(l,t)=>{const f=fits(l,t);return`<span class="${f.ok?'':'bad'}">${T.chars(f.k)}${f.why?', '+f.why:''}</span> · ${T.allowed(f.x,f.y)}`};
-const editor=l=>`<div class="ed"><p class="en">${esc(side(l))}</p><textarea id="ed" rows="2" aria-label="${T.area}" aria-describedby="cnt" aria-invalid="${!fits(l,edit.val).ok}">${esc(edit.val)}</textarea><small id="cnt">${count(l,edit.val)}</small><div><button class="ok" data-save ${fits(l,edit.val).ok?'':'disabled'}>${T.store}</button><button data-drop>${T.drop}</button><button data-orig>${T.first}</button></div></div>`;
+const editor=l=>`<div class="ed"><p class="en">${esc(side(l))}</p><textarea id="ed" rows="2" aria-label="${T.area}" aria-describedby="cnt" aria-invalid="${!fits(l,edit.val).ok}">${esc(edit.val)}</textarea><small id="cnt">${count(l,edit.val)}</small><div><button class="ok" data-save ${fits(l,edit.val).ok?'':'disabled'}>${T.store}</button><button data-drop>${T.drop}</button><button data-orig>${T.first}</button></div>${l.words?.length>1&&(S.original[l.id]??l.original_from)===l.original_from?`<p>${T.cutask}</p><div class="wd">${l.words.map((w,i)=>i?`<button data-cut="${i}" title="${T.cut}">${esc(w)}</button>`:`<button disabled>${esc(w)}</button>`).join('')}</div><small>${T.cuthint}</small>`:''}</div>`;
 const rows=ls=>{if(edit&&!ls.some(l=>l.id===edit.id)&&owner(byId.get(edit.id))===cur)ls=[byId.get(edit.id),...ls];
- return ls.length?ls.map(l=>{const ed=edit?.id===l.id;return`<li ${ed?'':`tabindex="0" role="button" aria-pressed="${marked.has(l.id)}"`} class="${marked.has(l.id)?'on':''}" data-m="${l.id}">${pic(l)}${ed?editor(l):`<div><div class="de"><p>${esc(text(l))}</p><button data-e="${l.id}">${T.edit}</button></div><p class="en">${esc(side(l))}</p><small>${[l.id,clock(l.t),retold(l)&&`<span class="new">${T.was(esc(first(l)))}</span>`,old(l)&&`<b>${ORIG&&l.by_hand?T.byhand:T.stale}</b>`,other(l)&&T.rather(esc(full(l.other))),moved(l)&&T.from(esc(full(l.s)))].filter(Boolean).join(' · ')}</small></div>`}${play(l)}</li>`}).join(''):`<li class="none" style="display:block">${T.nothing}</li>`};
+ return ls.length?ls.map(l=>{const ed=edit?.id===l.id;return`<li ${ed?'':`tabindex="0" role="button" aria-pressed="${marked.has(l.id)}"`} class="${marked.has(l.id)?'on':''}" data-m="${l.id}">${pic(l)}${ed?editor(l):`<div><div class="de"><p>${esc(text(l)||T.empty)}</p><button data-e="${l.id}">${T.edit}</button>${l.split?`<button data-glue="${l.id}">${T.glue}</button>`:''}</div><p class="en">${esc(side(l))}</p><small>${[l.id,clock(l.t),retold(l)&&`<span class="new">${T.was(esc(first(l)))}</span>`,old(l)&&`<b>${ORIG&&l.by_hand?T.byhand:T.stale}</b>`,other(l)&&T.rather(esc(full(l.other))),moved(l)&&T.from(esc(full(l.s)))].filter(Boolean).join(' · ')}</small></div>`}${play(l)}</li>`}).join(''):`<li class="none" style="display:block">${T.nothing}</li>`};
 // Finish an open text: a valid one is stored, an invalid one stops everything else
 const save=()=>{if(!edit)return true;const l=byId.get(edit.id),t=clean(edit.val),f=fits(l,t);
  if(!f.ok){say(T.stop(l.id,f.why));$('ed')?.scrollIntoView({block:'center'});$('ed')?.focus();return false}
@@ -173,7 +197,7 @@ const draw=()=>{const ps=people();if(!ps.some(p=>p.id===cur))cur=ps[0].id;
  const twins=(PIC.get(cur)?.twins||[]).filter(t=>ps.some(p=>p.id===t)),P=pics(cur);
  $('main').innerHTML=`<div><div class="top">${face(cur)}<div><div class="nm"><h1>${cur}</h1><input id="name" maxlength="60" value="${esc(S.name[cur]||'')}" placeholder="${T.name}" aria-label="${T.nameL}"></div>
  <div class="th">${P.length>1?P.map((s,i)=>`<button data-i="${i}" aria-pressed="${i===(S.pic[cur]||0)}" aria-label="${T.pic} ${i+1}"><img src="${file(s)}" alt=""></button>`).join(''):P.length?'':`<small>${T.nopic}</small>`}<span></span><button data-join style="width:auto;padding:6px 14px;border:1px solid #6d6872">${T.join}</button><button data-reset style="width:auto;padding:6px 14px;border:1px solid #6d6872" ${changed(cur)?'':'disabled'} title="${T.resetT}">${T.reset}</button></div></div></div>
- ${ask==='join'?`<div class="pick"><p>${T.joinask(esc(full(cur)))} <button data-clear>${T.drop}</button></p>${targets('join',ps.filter(p=>p.id!==cur))}</div>`:twins.length?`<div class="hint"><span>${T.twin(twins.map(t=>esc(full(t))).join(', '))}</span><button data-join>${T.merge}</button></div>`:''}</div>
+ ${ask==='short'?`<div class="pick" role="alert"><p>${T.short}</p><div class="who">${risky().map(p=>`<button data-go="${p}">${face(p)}${esc(T.shortone(full(p),num(sum(chosen(p))),num(sum(pool(p)))))}</button>`).join('')}</div><div class="wd"><button data-allauto>${T.allauto}</button><button data-anyway>${T.anyway}</button></div></div>`:ask==='join'?`<div class="pick"><p>${T.joinask(esc(full(cur)))} <button data-clear>${T.drop}</button></p>${targets('join',ps.filter(p=>p.id!==cur))}</div>`:twins.length?`<div class="hint"><span>${T.twin(twins.map(t=>esc(full(t))).join(', '))}</span><button data-join>${T.merge}</button></div>`:''}</div>
  <div role="tablist"><button role="tab" id="t1" data-t="voice" aria-selected="${tab==='voice'}" aria-controls="pane">${T.voice}</button><button role="tab" id="t2" data-t="talk" aria-selected="${tab==='talk'}" aria-controls="pane">${T.talk(linesOf(cur).length)}</button></div>
  <div class="pane" id="pane" role="tabpanel" aria-labelledby="${tab==='voice'?'t1':'t2'}">${tab==='voice'?voice():talk()}</div>`;
  if($('only'))$('only').value=only;
@@ -201,6 +225,11 @@ $('main').addEventListener('click',e=>{const b=e.target.closest('button'),d=b?.d
  if('drop' in d){const id=edit.id;edit=null;draw();back(id);say(total());return}
  if('orig' in d){edit.val=first(byId.get(edit.id));$('ed').value=edit.val;typed();$('ed').focus();return}
  if('reset' in d)edit=null;else if((d.t||d.to||'join' in d)&&!save())return;
+ if(d.go){cur=d.go;tab='voice';draw();return}
+ if('allauto' in d){const w=risky();step(T.autodone,()=>w.forEach(p=>delete S.sel[p]));return}
+ if('anyway' in d){onward(true);return}
+ if('cut' in d){divide(edit.id,+d.cut);return}
+ if(d.glue){divide(+d.glue,null);return}
  if('hear' in d){hear([...(chosen(cur)||auto(cur))].sort((a,b)=>a.t-b.t));return}
  if(d.i){S.pic[cur]=+d.i;keep();draw();return}
  if(d.t){tab=d.t;marked.clear();ask='';draw();$(tab==='voice'?'t1':'t2').focus();return}
@@ -210,13 +239,14 @@ $('main').addEventListener('click',e=>{const b=e.target.closest('button'),d=b?.d
  if('join' in d){ask='join';draw();return}
  if(d.to){const ids=picked;let to=d.to;if(to==='new'){let k=1;const used=new Set([...D.taken,...Object.values(S.who)]);while(used.has('S'+String(k).padStart(2,'0')))k++;to='S'+String(k).padStart(2,'0');delete S.name[to]}
   mv(ids,to,T.given(ids.length,full(to)));return}
- if('reset' in d){const p=cur,home=linesOf(p)[0].s;step(T.resetdone(full(p)),()=>{delete S.sel[p];for(const l of L)if(owner(l)===p||l.s===p){delete S.who[l.id];delete S[ED][l.id]}if(!linesOf(p).length)cur=home})}});
+ if('reset' in d){const p=cur,home=linesOf(p)[0].s;step(T.resetdone(full(p)),()=>{delete S.sel[p];delete S.mode[p];for(const l of L)if(owner(l)===p||l.s===p){delete S.who[l.id];delete S[ED][l.id]}if(!linesOf(p).length)cur=home})}});
 $('main').addEventListener('keydown',e=>{if(e.target.id==='ed'){const id=edit.id;if(e.key==='Enter'&&!e.isComposing){e.preventDefault();if(save())back(id)}if(e.key==='Escape'){edit=null;draw();back(id)}return}
  const r=e.target.closest('[data-m]');if(r&&e.target===r&&(e.key===' '||e.key==='Enter')){e.preventDefault();toggle(+r.dataset.m,e.shiftKey)}
  if(e.target.role==='tab'&&/Arrow(Left|Right)/.test(e.key)){tab=tab==='voice'?'talk':'voice';marked.clear();draw();$(tab==='voice'?'t1':'t2').focus()}});
 $('main').addEventListener('input',e=>{if(e.target.id==='ed'){edit.val=e.target.value;typed();return}
  if(e.target.id==='name'){S.name[cur]=e.target.value.trim();keep();drawNav()}if(e.target.id==='find'){find=e.target.value;$('rows').innerHTML=rows(shown())}});
 $('main').addEventListener('change',e=>{const t=e.target;if(t.id==='only'){only=t.value;draw();return}
+ if(t.id==='kind'){const p=cur,v=t.value;step(T.kindset(full(p),T.kinds[v]),()=>{if(v)S.mode[p]=v;else delete S.mode[p]});$('kind')?.focus();return}
  if(!t.dataset.v)return;const id=+t.dataset.v,use=(chosen(cur)||auto(cur)).map(l=>l.id);
  const want=t.checked?[...use,id]:use.filter(i=>i!==id),out=[];
  if(!want.length){t.checked=true;say(T.one);return}
@@ -229,12 +259,21 @@ $('undo').textContent=T.undo;$('shut').textContent=T.shut;$('next').textContent=
 const tell=m=>parent!==window&&parent.postMessage(m,location.origin);
 $('shut').hidden=parent===window;
 $('shut').onclick=()=>{if(!save())return;stop();const again=stuck,shut=()=>tell('movie-translator:close');send().then(shut).catch(()=>{if(again)shut()})};
-$('next').onclick=()=>{if(!save())return;stop();$('next').disabled=true;$('main').inert=true;send(STEP).then(()=>tell('movie-translator:continue')).catch(()=>{}).finally(()=>{$('next').disabled=false;$('main').inert=false})};
+const onward=sure=>{if(!save())return;stop();const w=risky();if(w.length&&!sure){if(!w.includes(cur))cur=w[0];tab='voice';marked.clear();ask='short';draw();say(T.shortsay);document.querySelector('[data-allauto]').focus();return}
+ if(ask==='short'){ask='';draw();say(total())}$('next').disabled=true;$('main').inert=true;send(STEP).then(()=>tell('movie-translator:continue')).catch(()=>{}).finally(()=>{$('next').disabled=false;$('main').inert=false})};
+$('next').onclick=()=>onward(false);
 const start=d=>{D=d;L=[...d.lines,...d.extra.map((x,i)=>({...x,id:-1-i,extra:1,speaker_from:x.speaker,original_from:x.text,limits:[1,400,400]}))].map(l=>({...l,s:l.speaker_from,t:l.start,d:l.samples/16000}));
  byId=new Map(L.map(l=>[l.id,l]));HOME=new Map(L.map(l=>[l.id,l.s]));PIC=new Map(d.people.map(p=>[p.speaker,p]));const key=new Map(L.map(l=>[l.key,l.id]));
  const pick=(f,g)=>Object.fromEntries(d.lines.filter(l=>l[f]!==l[g]).map(l=>[l.id,l[f]]));
- S={who:pick('speaker','speaker_from'),original:pick('original','original_from'),german:pick('german','german_from'),sel:{},name:{},pic:{}};
- for(const p of d.people){if(p.name)S.name[p.speaker]=p.name;const ids=p.selected.map(k=>key.get(k)).filter(i=>i!==undefined);if(ids.length)S.sel[p.speaker]=ids}
+ S={who:pick('speaker','speaker_from'),original:pick('original','original_from'),german:pick('german','german_from'),sel:{},name:{},pic:{},mode:{}};
+ for(const p of d.people){if(p.name)S.name[p.speaker]=p.name;if(p.mode)S.mode[p.speaker]=p.mode;const ids=p.selected.map(k=>key.get(k)).filter(i=>i!==undefined);if(ids.length)S.sel[p.speaker]=ids}
  sent=JSON.stringify(body());cur=people()[0].id;draw();say(d.faces?total():T.noface);$('next').disabled=false};
-fetch('data').then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error);start(d)}).catch(e=>say(T.load(e.message)));
+const load=()=>fetch('data').then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error);start(d)});
+// The lines themselves change, so everything is stored first and loaded again afterwards
+const divide=async(line,word)=>{const p=cur;edit=null;stop();$('main').inert=true;$('next').disabled=true;
+ try{await send();const r=await fetch('split',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:D.state,line,word})}).catch(()=>{throw Error(T.gone)}),a=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error({busy:T.busy,outdated:T.outdated}[a.error]||a.error||r.status);await load();past=[];if(people().some(x=>x.id===p))cur=p;tab='talk';only='all';find='';draw();say(word===null?T.glued(line):T.cutdone(line));document.querySelector(`[data-m="${line}"]`)?.scrollIntoView({block:'center'})}
+ catch(e){draw();say(T.fail(e.message))}
+ finally{$('main').inert=false;$('next').disabled=false}};
+load().catch(e=>say(T.load(e.message)));
 }</script></body></html>

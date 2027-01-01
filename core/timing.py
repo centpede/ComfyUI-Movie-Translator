@@ -34,8 +34,8 @@ def speech_bounds(x, rate):
     return int(active[0]) * w, min(len(x), (int(active[-1]) + 1) * w)
 
 
-def pitch(x, rate):
-    """Median pitch of the voiced parts in semitones, or None."""
+def voiced(x, rate):
+    """Audible moments as rows of 40 ms, or None."""
     w = round(.04 * rate)
     if len(x) < w or not np.isfinite(x).all():
         return None
@@ -45,7 +45,15 @@ def pitch(x, rate):
     if active.sum() < 6:
         return None
     y = frames[active].astype(float)
-    y -= y.mean(1, keepdims=True)
+    return y - y.mean(1, keepdims=True)
+
+
+def pitch(x, rate):
+    """Median pitch of the voiced parts in semitones, or None. Up to 480 Hz. Finished takes were scored with it, so it stays."""
+    y = voiced(x, rate)
+    if y is None:
+        return None
+    w = y.shape[1]
     ac = np.fft.irfft(abs(np.fft.rfft(y, n=2 * w)) ** 2)[:, :w]
     lo, hi = int(rate / 480), int(rate / 65)
     z = ac[:, lo:hi] / np.maximum(ac[:, :1], 1e-10)
@@ -54,6 +62,38 @@ def pitch(x, rate):
     if good.sum() < 8:
         return None
     return float(np.median(12 * np.log2(rate / (peaks.argmax(1)[good] + lo + 1))))
+
+
+def pitches(x, rate):
+    """Pitch of every voiced moment in semitones, or None. Up to 700 Hz, for children and shouts.
+
+    Even weight for all periods, and a small preference for the shorter one. Checked against Praat with 300 lines."""
+    y = voiced(x, rate)
+    if y is None:
+        return None
+    w, lo, hi = y.shape[1], int(rate / 700), int(rate / 65)
+    window = np.hanning(w)
+    ac, own = (np.fft.irfft(abs(np.fft.rfft(v, n=2 * w)) ** 2)[..., :hi] for v in (y * window, window))
+    z = (ac / np.maximum(ac[:, :1], 1e-10) / (own / own[0]))[:, lo:]
+    peaks = np.where((z[:, 1:-1] > z[:, :-2]) & (z[:, 1:-1] >= z[:, 2:]), z[:, 1:-1], 0)
+    good = peaks.max(1) > .48
+    if good.sum() < 8:
+        return None
+    cost = np.where(peaks > 0, peaks - .02 * np.log2(np.arange(lo + 1, lo + 1 + peaks.shape[1])), -9)
+    return 12 * np.log2(rate / (cost.argmax(1)[good] + lo + 1))
+
+
+def effort(x, rate):
+    """How forcefully somebody speaks: level of 1 to 4 kHz against 60 Hz to 1 kHz, in dB. Loudness does not matter."""
+    power, f = abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2, np.fft.rfftfreq(len(x), 1 / rate)
+    return float(10 * np.log10((power[(f > 1000) & (f < 4000)].sum() + 1e-12) / (power[(f > 60) & (f <= 1000)].sum() + 1e-12)))
+
+
+def manner(x, rate):
+    """How something is said: median pitch, range of the pitch (both in semitones) and effort. Unknown values are None."""
+    found = pitches(x, rate)
+    middle, wide = (None, None) if found is None else (float(np.median(found)), float(np.percentile(found, 90) - np.percentile(found, 10)))
+    return middle, wide, effort(x, rate)
 
 
 def slot(film, rows, i):

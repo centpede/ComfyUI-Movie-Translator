@@ -109,6 +109,25 @@ def _entries(text):
             yield number, line.strip()
 
 
+# ---------- Two people in one line ----------
+def split_line(plan, rows, number, halves):
+    """The recognition took two people for one. Both halves are translated again, because no German text belongs to one of them."""
+    i = next(i for i, s in enumerate(plan["lines"]) if s["id"] == number)
+    whole = plan["lines"][i]
+    fresh = {k: v for k, v in whole.items() if k not in ("original_from", "german_from", "stale", "whole")}
+    plan["lines"][i:i + 1] = [dict(fresh, id=r["id"], start=r["start"], end=r["end"], original=r["text"], german="", by_hand=False, status="open",
+                                   round=0, approved=None, **(dict(whole=whole) if r is halves[0] else {})) for r in halves]
+    plan["transcript"] = key(rows)
+
+
+def join_line(plan, rows, number, gone):
+    """Undo split_line, with the text and the speaker from before."""
+    i = next(i for i, s in enumerate(plan["lines"]) if s["id"] == number)
+    plan["lines"][i] = plan["lines"][i]["whole"]
+    plan["lines"] = [s for s in plan["lines"] if s["id"] not in gone]
+    plan["transcript"] = key(rows)
+
+
 def apply_corrections(plan, text):
     """One correction per row: ID | German text | speaker. A dash keeps a field."""
     index, count = {s["id"]: s for s in plan["lines"]}, 0
@@ -120,6 +139,8 @@ def apply_corrections(plan, text):
         if german and len(german) > 400:
             raise ValueError(f"corrections, row {number}: text is longer than 400 characters")
         line = index[int(parts[0])]
+        if german and german == line.get("whole", {}).get("german"):
+            german = None                   # this old row was written before the line was split
         moved = line.get("moved_from")
         if speaker and moved:
             if speaker == moved:

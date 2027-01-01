@@ -20,11 +20,11 @@ spec = importlib.util.spec_from_file_location("movie_translator", ROOT / "__init
 mt = importlib.util.module_from_spec(spec)
 sys.modules["movie_translator"] = mt
 spec.loader.exec_module(mt)
-from movie_translator.core import analysis, casting, checker, config, export, film as films, files, numbers, plan, review, speakers, timing, translation, voice  # noqa: E402
+from movie_translator.core import analysis, base, casting, known, checker, config, export, film as films, files, numbers, plan, review, speakers, timing, translation, voice  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="movie-translator-"))
 FF, PROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
-SETTINGS = dict(ffmpeg=FF, ffprobe=PROBE, ollama_url="http://127.0.0.1:9", device="cuda", confucius_dir=str(TMP / "none"))
+SETTINGS = dict(ffmpeg=FF, ffprobe=PROBE, ollama_url="http://127.0.0.1:9", device="cuda", confucius_dir=str(TMP / "none"), original_voice_seconds=0)
 for name in ("audiocpp_cli", "moss_model", "aligner_model", "checker_model"):
     (TMP / name).write_bytes(b"x")
     SETTINGS[name] = str(TMP / name)
@@ -78,6 +78,7 @@ class Base(unittest.TestCase):
         shutil.rmtree(TMP / "output", ignore_errors=True)
         self.recognized = self.batches = 0
         self.wrong, self.drawled, self.broken, self.ask = (), (), False, None
+        self.foreign = ()
         self.film = self.analyzed()
 
     def transcriber(self, wav, frames, cli, model, device, log):
@@ -117,6 +118,10 @@ class Base(unittest.TestCase):
             __enter__ = lambda s: s
             __exit__ = lambda s, *_: None
             __call__ = lambda s, path, text: ("falsch", []) if text in test.wrong else (text, [text])
+
+            def german(s, path):
+                spec = files.read_json(path.parent / "take.json")["spec"]
+                return -5. if spec["speaker"] in test.foreign and not spec.get("way") else 8.
         return Listen()
 
     def record(self, takes=2):
@@ -776,6 +781,23 @@ class Export(Base):
         self.assertIn("No video", report)
 
 
+class Ranking(unittest.TestCase):
+    """Takes without a score, as they came out of a real clip with very short voice samples."""
+
+    def best(self, text, *takes):
+        line = dict(id=3, speaker="S02", german=text)
+        spec = dict(line=3, speaker="S02", text=text, say=voice.spoken(text), model=voice.MODEL)
+        found = {t: dict(id=t, spec=spec, status="ready", check=check, heard=heard, score=points) for t, check, heard, points in takes}
+        return voice.ranked(line, found)[0]["id"]
+
+    def test_best_understood_take_wins_without_a_score(self):
+        text = "Hey, frohe Weihnachten."
+        unclear = "9", "ending_unclear", "Hey, frohe Weihnachten.", None
+        self.assertEqual(self.best(text, ("0", "mismatch", "Hey froh am Inhalten", None), unclear), "9")
+        self.assertEqual(self.best(text, ("0", "mismatch", "Hey, Froevine Ochsen.", None), ("5", "mismatch", "Hey, froh erweiteren", None)), "5")
+        self.assertEqual(self.best(text, unclear, ("z", "ok", "Hey frohe Weihnachten.", 9.)), "z")
+
+
 class Own(Base):
     """A sound file of one's own for a line."""
 
@@ -814,8 +836,8 @@ class Own(Base):
         self.assertNotEqual(voice.ranked(plan.load_plan(self.film)["lines"][2], voice.load_takes(self.film))[0]["spec"]["model"], voice.OWN)
 
 
-class Voices(Base):
-    """Confirmed samples, moved lines, and pictures of the people."""
+class Page(Base):
+    """What the page does."""
 
     def page(self, find=None):
         with mock.patch.object(casting.faces, "Finder", find or mock.Mock(side_effect=ImportError("cv2"))):
@@ -833,13 +855,17 @@ class Voices(Base):
         data = dict(state=casting.state(self.film), done=done, who={str(s["id"]): s["speaker"] for s in lines if "moved_from" in s},
                     original={str(s["id"]): s["original"] for s in lines if "original_from" in s},
                     german={str(s["id"]): s["german"] for s in lines if "german_from" in s},
-                    voices={n: [f"{a}-{b}" for a, b in c["spans"]] for n, c in chosen.items()}, names=casting.names_of(self.film, chosen))
+                    voices={n: [f"{a}-{b}" for a, b in c["spans"]] for n, c in chosen.items()}, names=casting.names_of(self.film, chosen), modes=casting.modes_of(self.film))
         for field, values in change.items():
             data[field] = {k: v for k, v in {**data[field], **{str(k): v for k, v in values.items()}}.items() if v is not None}
         return casting.save(self.film, data)
 
     def line(self, n):
         return plan.load_plan(self.film)["lines"][n - 1]
+
+
+class Voices(Page):
+    """Confirmed samples, moved lines, and pictures of the people."""
 
     def sample(self, speaker="S01"):
         p = plan.load_plan(self.film)
@@ -947,7 +973,7 @@ class Voices(Base):
         with self.assertRaises(ValueError):
             self.save("other")
         with self.assertRaises(casting.Outdated):
-            casting.save(self.film, dict(state="old", who={}, original={}, german={}, voices={}, names={}))
+            casting.save(self.film, dict(state="old", who={}, original={}, german={}, voices={}, names={}, modes={}))
         self.assertEqual(files.sha(self.film.plan), before)
         self.assertFalse((self.film.folder / "voices.json").exists())
 
@@ -1110,6 +1136,261 @@ class Voices(Base):
                     server.find(TMP / "missing.mp4")
             finally:
                 shutil.rmtree(spare)
+
+
+class BaseVoices(Page):
+    """People with too little original speech speak after a German base voice."""
+
+    def setUp(self):
+        super().setUp()
+        folder = TMP / "base"
+        folder.mkdir(exist_ok=True)
+        known = []
+        for name, hz in (("low", 120), ("middle", 200), ("high", 300)):
+            sf.write(folder / f"{name}.flac", speech(2, hz, 24000), 24000)
+            known.append(dict(name=name, who="man" if hz < 150 else "girl", phrases=[dict(span=[0, 32000], manner=timing.manner(speech(2, hz, 16000), 16000)),
+                                                  dict(span=[0, 16000], manner=(20, 5, 0))]))
+        files.write_json(folder / "voices.json", dict(voices=known))
+        self.enough(3)              # S01 has 3.6 s, S02 has 0.7 s
+        self.foreign = ("S01", "S02")
+        for change in (mock.patch.object(base, "FOLDER", folder), mock.patch.dict(SETTINGS)):
+            change.start()
+            self.addCleanup(change.stop)
+        self.jobs, plain = [], self.synth
+
+        def synth(jobs, *rest):
+            self.jobs += jobs
+            return plain(jobs, *rest)
+        self.synth = synth
+
+    def enough(self, seconds):
+        SETTINGS["original_voice_seconds"] = seconds
+        self.addCleanup(SETTINGS.update, original_voice_seconds=0)
+
+    def best(self, n):
+        return voice.ranked(self.line(n), voice.load_takes(self.film))[0]
+
+    def test_only_people_with_little_speech_get_a_base_voice(self):
+        self.enough(0)
+        self.plan()
+        self.record()
+        before = {t["id"] for t in voice.load_takes(self.film).values()}
+        self.enough(3)
+        self.jobs.clear()
+        report = self.record()
+        self.assertIn("unchanged: 6", report)                                     # finished takes of S01 stay valid
+        self.assertRegex(report, "Speaker S02: .*German base voice")
+        self.assertNotRegex(report, "Speaker S01: .*German base voice")
+        self.assertEqual([bool(j.get("pattern")) for j in self.jobs], [True] * 3)
+        self.assertTrue(all(Path(j["pattern"]).is_file() for j in self.jobs))
+        self.assertNotIn(self.best(2)["id"], before)
+        self.assertIn(self.best(1)["id"], before)
+        self.assertIn("4 of 4", export.export(self.film)[1])
+        self.jobs.clear()
+        self.assertIn("unchanged: 9", self.record())
+        self.save(modes=dict(S02="original"))                                     # by hand, and back to the takes from before
+        self.assertIn("unchanged: 8", self.record())
+        self.assertIn(self.best(2)["id"], before)
+        self.assertFalse(self.jobs)
+
+    def test_little_speech_without_an_accent_keeps_the_original_voice(self):
+        self.enough(0)
+        self.plan()
+        self.record()
+        before = {t["id"]: (t["check"], t["score"]) for t in voice.load_takes(self.film).values()}
+        self.enough(3)
+        self.foreign = ("S01",)                                                   # S01 speaks enough, so nobody measures that
+        self.jobs.clear()
+        report = self.record()
+        self.assertFalse(self.jobs)
+        self.assertRegex(report, "unchanged: 8(.|\n)*Speaker S02: .*no accent found")
+        takes = voice.load_takes(self.film)
+        self.assertEqual({t["id"]: (t["check"], t["score"]) for t in takes.values()}, before)
+        self.assertEqual({t["spec"]["speaker"] for t in takes.values() if "german" in t}, {"S02"})
+        self.wrong = ("Kapitän!",)                                                # not understood counts like an accent
+        for t in takes.values():
+            t.pop("old_voice")
+            if t["spec"]["speaker"] == "S02":
+                t.pop("check")
+                files.write_json(self.film.takes / t["id"] / "take.json", t)
+        self.assertIn("Accent with the original voice: S02 100%", self.record())
+        self.assertTrue(any(j.get("pattern") for j in self.jobs))
+
+    def test_choice_by_hand_and_short_selection(self):
+        kinds = lambda: [casting.voice_of(self.film, self.film.analysis["segments"], (p := plan.load_plan(self.film))["lines"], s,
+                         casting.confirmed(self.film, self.film.analysis["segments"], p["lines"]).get(s), casting.modes_of(self.film).get(s)) for s in ("S01", "S02")]
+        self.assertEqual(kinds(), ["original", "try"])
+        data = self.page()[0]
+        self.assertEqual((data["enough"], data["least"], data["base"]), (3, 3, True))
+        self.save(voices=dict(S01=self.keys(data, "S01")[:1]))
+        self.assertEqual(kinds(), ["try", "try"])
+        self.save(modes=dict(S01="original", S02="original"))
+        self.assertEqual(kinds(), ["original", "original"])
+        self.assertEqual(self.person(self.page()[0], "S01")["mode"], "original")
+        with self.assertRaises(ValueError):
+            self.save(modes=dict(S01="other"))
+        self.save(modes=dict(S01=None, S02=None), voices=dict(S01=None))
+        self.enough(0)
+        self.assertEqual(kinds(), ["original", "original"])
+
+    def test_without_the_folder_everybody_keeps_the_original_voice(self):
+        with mock.patch.object(base, "FOLDER", TMP / "nowhere"):
+            self.plan()
+            self.save(modes=dict(S02="base"))
+            self.assertIn("New: 8", self.record())
+        self.assertFalse(any("pattern" in j for j in self.jobs))
+
+    def test_unclear_lines_try_other_ways(self):
+        self.plan()
+        self.wrong = ("Kapitän!",)
+        self.record()
+        ways = [t["spec"]["way"] for t in voice.load_takes(self.film).values() if t["spec"]["line"] == 2 and "way" in t["spec"]]
+        self.assertEqual(len(ways), 6)
+        self.assertEqual(ways.count(None), 1)                                     # the original voice alone is the last resort
+        self.assertEqual(sum(w is not None and w[-1] is None for w in ways), 2)
+
+    def test_the_take_closest_to_the_original_line_wins(self):
+        take = lambda pitch, effort, way=[2, "low", [0, 1], 0, None]: voice.score(dict(status="ready", check="ok", tempo=1, clipped=0, height=pitch, effort=effort,
+                                                                               speaker_pitch=80, aim=[90, -10], spec=dict(way=way)))
+        self.assertLess(take(90, -10), take(85, -10))
+        self.assertLess(take(90, -10), take(90, -20))
+        self.assertLess(take(85, -14), take(90, -10, None))
+
+    def test_mumbled_words_and_the_right_kind_of_voice(self):
+        row, own = self.film.analysis["segments"][1], timing.manner(speech(1, 120, 16000), 16000)[0]       # Captain!
+        height = lambda usual, short: base.target(self.film, row, usual, short)[0]
+        self.assertAlmostEqual(height(own + 6, False), own, delta=1)
+        self.assertEqual(height(own + 6, True), own + 6)          # never lower than usual
+        self.assertAlmostEqual(height(own - 6, True), own, delta=1)
+        self.assertEqual([n for n, *_ in base.fitting((99, 5, 0), 82.)], ["low"])
+        self.assertEqual({n for n, *_ in base.fitting((82, 5, 0), 99.)}, {"middle", "high"})
+        self.assertEqual(len(base.fitting((99, 5, 0), 90.)), 3)
+
+    def test_pitch_of_children_and_shouts(self):
+        for hz in (100, 200, 300, 400, 520, 600):
+            self.assertAlmostEqual(timing.manner(speech(2, hz, 16000), 16000)[0], 12 * np.log2(hz), delta=.8, msg=hz)
+
+    def test_base_voice_is_moved_only_a_little(self):
+        names = {name: move for name, _, move in base.fitting((timing.pitch(speech(2, 500, 16000), 16000) or 107., 5., -10.))}
+        self.assertEqual(len(names), 3)
+        self.assertTrue(all(abs(v) <= base.SHIFT for v in names.values()))
+        path = base.pattern(self.film, ("low", [0, 32000], 3.), None, FF)
+        self.assertAlmostEqual(timing.pitch(files.read_mono(path, 16000), 16000) - timing.pitch(speech(2, 120, 16000), 16000), 3, delta=.6)
+
+
+class Known(Page):
+    """Short passages of people who are known from longer ones."""
+    PRINTS = np.eye(192, dtype="float32")
+
+    def recognize(self, alike, seen=None, limit=3):
+        """alike: how much S02 (0.7 s) sounds like S01 (3.6 s), seen: lines that show the face of S01"""
+        first, other = self.PRINTS[:2]
+        mixed = alike * first + (1 - alike ** 2) ** .5 * other
+        printer = lambda wav, rows, log: [first if r["speaker"] == "S01" else mixed for r in rows]
+        (self.film.folder / "known.json").unlink(missing_ok=True)
+        with mock.patch.object(known, "KNOWN", limit), mock.patch.object(known, "visible", lambda *a: {n: {"S01"} for n in seen or ()}):
+            return known.recognize(self.film, printer)
+
+    def test_rules(self):
+        d = known.decide
+        self.assertEqual(d({"S01": .85, "S02": .6}, 2, {}), ("S01", True))
+        self.assertEqual(d({"S01": .85, "S02": .8}, 2, {}), ("S01", False))                # two people sound alike
+        self.assertEqual(d({"S01": .85, "S02": .8}, 2, {"S01": .5}), ("S01", True))        # the face decides
+        self.assertEqual(d({"S01": .85, "S02": .6}, .5, {}), ("S01", False))               # a single word
+        self.assertEqual(d({"S01": .5, "S02": .3}, .5, {"S01": 1}), ("S01", True))
+        self.assertEqual(d({"S01": .5, "S02": .3}, 2, {"S02": 1}), (None, False))          # somebody else can be seen
+        self.assertEqual(d({"S01": .3}, 2, {"S01": 1}), (None, False))
+        self.assertEqual(d({}, 2, {}), (None, False))
+
+    def test_joined_shown_and_taken_back(self):
+        self.assertEqual(self.line(2)["speaker"], "S02")
+        self.assertRegex(self.recognize(.6, [2])[0], "S02 recognized as S01: 1 lines")
+        self.assertEqual((self.line(2)["speaker"], self.line(2)["moved_from"]), ("S01", "S02"))
+        data = self.page()[0]
+        self.assertEqual((data["lines"][1]["speaker"], data["lines"][1]["speaker_from"]), ("S01", "S02"))
+        self.save(who={2: None})
+        self.assertEqual(self.line(2)["speaker"], "S02")
+        self.assertEqual(known.recognize(self.film, None), [])                             # asked only once per recognition
+        self.assertEqual(self.line(2)["speaker"], "S02")
+
+    def test_uncertain_and_strange_voices_stay(self):
+        self.assertIn("not certain", self.recognize(.7)[0])
+        self.assertEqual(self.line(2)["speaker"], "S02")
+        self.assertEqual([self.person(self.page()[0], s)["like"] for s in ("S01", "S02")], [None, "S01"])
+        self.assertEqual(self.recognize(.3, [2]), [])
+        self.assertEqual(self.recognize(.9, [2], 100), [])                                 # nobody is known
+
+    def test_finished_and_corrected_films_stay(self):
+        p = plan.load_plan(self.film)
+        plan.apply_corrections(p, "2 | - | S05")
+        plan.save_plan(self.film, p)
+        self.recognize(1, [2])
+        self.assertEqual(self.line(2)["speaker"], "S05")
+        self.plan("2 | - | S02")
+        self.page()
+        self.save(done="original")
+        self.assertEqual(self.recognize(1, [2]), [])
+        (self.film.folder / "voices.json").unlink()
+        self.plan()
+        self.record()
+        self.assertEqual(self.recognize(1, [2]), [])
+        self.assertEqual(self.line(2)["speaker"], "S02")
+
+
+class Split(Page):
+    """The recognition took two people for one."""
+
+    def setUp(self):
+        super().setUp()
+        a = self.film.analysis
+        r = a["segments"][3]            # She's not | taking us alive!
+        r["words"] = [dict(word=w, start=r["start"] + s, end=r["start"] + e) for w, s, e in (("She's", 0, .3), ("not", .3, .5), ("taking", .7, 1), ("us", 1, 1.1), ("alive", 1.1, 1.4))]
+        files.write_json(self.film.folder / "analysis.json", a)
+
+    def divide(self, line, word):
+        return casting.divide(self.film, dict(state=casting.state(self.film), line=line, word=word))
+
+    def test_split_translate_speak_and_join(self):
+        self.plan()
+        self.record(1)
+        first = files.read_json(self.film.plan)["lines"]
+        self.page()
+        self.divide(4, 2)
+        rows, lines = self.film.analysis["segments"], plan.load_plan(self.film)["lines"]
+        self.assertEqual([(r["id"], r["text"]) for r in rows[3:]], [(4, "She's not"), (5, "taking us alive!")])
+        self.assertAlmostEqual(rows[3]["end"], rows[3]["start"] + .6, places=3)
+        self.assertEqual((rows[3]["end_sample"], rows[4]["end_sample"]), (rows[4]["start_sample"], round(LINES[3][1] * 16000)))
+        self.assertEqual([s["german"] for s in lines[3:]], ["", ""])
+        self.assertFalse(list(self.film.folder.glob("plan-*.old.json")))
+        self.save(who={5: "S02"})
+        data = self.page()[0]
+        self.assertEqual([(s["speaker"], s["split"]) for s in data["lines"][3:]], [("S01", True), ("S02", False)])
+        self.plan(TEXTS + "\n5 | Lebend!")                                        # the old row for the whole line is still in the field
+        self.assertEqual([s["german"] for s in plan.load_plan(self.film)["lines"][3:]], ["", "Lebend!"])
+        self.plan("4 | Sie kriegt")
+        self.assertIn("New: 4, only adjusted: 0, unchanged: 1", self.record(1))   # the sample of S01 contained the other person
+        self.assertIn("5 of 5", export.export(self.film)[1])
+        self.assertTrue(analysis.analyze(self.film, audio(self.film.project["media"]["samples"]), "English", self.transcriber, lambda *a: [])[1])
+        self.assertEqual(len(self.film.analysis["segments"]), 5)                  # a new run keeps the split
+        self.divide(4, None)
+        self.assertEqual(plan.load_plan(self.film)["lines"], first)
+        self.assertIn("unchanged: 4", self.record(1))
+
+    def test_three_people(self):
+        self.divide(4, 2)
+        self.divide(5, 2)
+        self.assertEqual([r["text"] for r in self.film.analysis["segments"][3:]], ["She's not", "taking us", "alive!"])
+        self.divide(4, None)
+        self.assertEqual([r["text"] for r in self.film.analysis["segments"][3:]], [LINES[3][3]])
+
+    def test_wrong_requests(self):
+        before = files.sha(self.film.folder / "analysis.json")
+        for line, word in ((4, 0), (4, 5), (4, "1"), (4, True), (9, 1), (1, 1), (4, None)):
+            with self.assertRaises(ValueError, msg=(line, word)):
+                self.divide(line, word)
+        with self.assertRaises(casting.Outdated):
+            casting.divide(self.film, dict(state="old", line=4, word=2))
+        self.assertEqual(files.sha(self.film.folder / "analysis.json"), before)
 
 
 class Package(Base):

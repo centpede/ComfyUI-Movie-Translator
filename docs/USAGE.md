@@ -80,6 +80,8 @@ A very short sample often carries the accent of the original language into the G
 
 With a base voice, for every line the phrase that best matches pitch and force of the original line is chosen, followed by the original line itself for its mood. The sound of the voice still comes from the person. Such lines get at least three takes, and the one closest to the original line wins. If none is understood, other base voices are tried and finally the original voice alone.
 
+Lines with a few clipped values (up to 0.1 percent) count as clean speech if a person has less than 6 seconds without them.
+
 Change the limit with `original_voice_seconds` in `config.json`. `0` switches the base voices off. On the page, each person can be set to one kind of voice. The base voices are in `base_voices/de`: ten men, ten women, ten boys and ten girls of different ages, each with four short sentences in four moods. They are synthetic, and nothing has to be installed for them. Without that folder everybody keeps the original voice.
 
 ## Decisions

@@ -84,6 +84,12 @@ Lines with a few clipped values (up to 0.1 percent) count as clean speech if a p
 
 Change the limit with `original_voice_seconds` in `config.json`. `0` switches the base voices off. On the page, each person can be set to one kind of voice. The base voices are in `base_voices/de`: ten men, ten women, ten boys and ten girls of different ages, each with four short sentences in four moods. They are synthetic, and nothing has to be installed for them. Without that folder everybody keeps the original voice.
 
+## Groups
+
+The voice model always makes one person out of a sample, even if a whole class or an audience can be heard in it. Give a line that a group says together to a person of its own, and set the kind of voice on the page to a group: men and women, men, women or children. Six German base voices of different ages then say the line, in the same rhythm but not exactly at the same moment.
+
+This is never chosen automatically. The sound of the original group is not imitated, and no voice sample is needed. Each take of such a line takes about six times as long.
+
 ## Decisions
 
 Without decisions, the best take of each line is used. To choose yourself, listen to `review/line_005.wav`. It plays the original first, then T1, T2 and so on.

@@ -20,7 +20,7 @@ spec = importlib.util.spec_from_file_location("movie_translator", ROOT / "__init
 mt = importlib.util.module_from_spec(spec)
 sys.modules["movie_translator"] = mt
 spec.loader.exec_module(mt)
-from movie_translator.core import analysis, base, casting, known, checker, config, export, film as films, files, numbers, plan, review, speakers, timing, translation, voice  # noqa: E402
+from movie_translator.core import analysis, base, casting, known, checker, config, export, film as films, files, group, numbers, plan, review, speakers, timing, translation, voice  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="movie-translator-"))
 FF, PROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
@@ -1314,6 +1314,90 @@ class BaseVoices(Page):
         self.assertTrue(all(abs(v) <= base.SHIFT for v in names.values()))
         path = base.pattern(self.film, ("low", [0, 32000], 3.), None, FF)
         self.assertAlmostEqual(timing.pitch(files.read_mono(path, 16000), 16000) - timing.pitch(speech(2, 120, 16000), 16000), 3, delta=.6)
+
+
+class Group(Page):
+    """Several voices say one line together."""
+
+    def setUp(self):
+        super().setUp()
+        self.jobs, self.silent, plain = [], (), self.synth
+
+        def synth(jobs, *rest):
+            self.jobs += jobs
+            out = plain(jobs, *rest)
+            for job in jobs:
+                if any(job["id"].endswith(name) for name in self.silent):
+                    Path(job["out"]).unlink()
+                    out[job["id"]] = dict(ok=False, error="no voice")
+            return out
+        self.synth = synth
+        self.plan()
+
+    def takes(self, n):
+        return [t for t in voice.load_takes(self.film).values() if voice.fresh(self.line(n), t)]
+
+    def test_a_group_has_several_voices_and_a_mixed_take(self):
+        self.record(1)
+        others = {t["id"] for n in (1, 3, 4) for t in self.takes(n)}
+        self.jobs.clear()
+        self.save(modes=dict(S02="group"))
+        report = self.record(1)
+        self.assertRegex(report, "New: 1, .*unchanged: 3(.|\n)*Speaker S02: a group of 6 German base voices")
+        self.assertEqual(len({j["reference"] for j in self.jobs}), 6)
+        self.assertEqual({j["text"] for j in self.jobs}, {"Kapitän!"})
+        take, = self.takes(2)
+        self.assertEqual((take["status"], [n for n, _ in take["spec"]["group"]]), ("ready", group.members("group")))
+        self.assertEqual({p.name for p in (self.film.takes / take["id"]).glob("[mfbg][0-9]*.wav")}, set())       # the single voices are cleaned up
+        self.assertEqual({t["id"] for n in (1, 3, 4) for t in self.takes(n)}, others)
+        self.assertIn("4 of 4", export.export(self.film)[1])
+        self.jobs.clear()
+        self.assertIn("unchanged: 4", self.record(1))
+        self.save(modes=dict(S02="group_men"))                 # another group, so the old take does not count anymore
+        self.record(1)
+        self.assertEqual(len(self.jobs), 6)
+        self.assertNotEqual(self.takes(2)[0]["id"], take["id"])
+        self.jobs.clear()
+        self.save(modes=dict(S02=None))
+        self.assertIn("unchanged: 4", self.record(1))
+        self.assertFalse(self.jobs)
+
+    def test_a_group_needs_no_sample(self):
+        self.save(modes=dict(S02="group_children"))
+        with mock.patch.object(voice, "reference", side_effect=lambda film, rows, lines, name, choices, real=voice.reference: self.fail("sample") if name == "S02" else real(film, rows, lines, name, choices)):
+            self.record(1)
+        self.assertEqual(len(self.takes(2)), 1)
+
+    def test_missing_voices(self):
+        self.save(modes=dict(S02="group"))
+        self.silent = ("m40", "f60")
+        self.record(1)
+        self.assertEqual(self.takes(2)[0]["status"], "ready")
+        self.silent = group.MEMBERS["group_men"][:4]
+        self.save(modes=dict(S02="group_men"))
+        with self.assertRaisesRegex(RuntimeError, "no voice"):
+            self.record(1)
+        with mock.patch.object(base, "FOLDER", TMP / "nowhere"):
+            self.assertNotIn("a group of", self.record(1))
+
+    def test_every_kind_is_complete(self):
+        who = {name: kind for name, *_, kind in base.voices()}
+        for kind, allowed in dict(group={"man", "woman"}, group_men={"man"}, group_women={"woman"}, group_children={"boy", "girl"}).items():
+            self.assertEqual((len(group.members(kind)), {who[n] for n in group.members(kind)}), (6, allowed), kind)
+
+    def test_voices_follow_the_same_rhythm(self):
+        """Three sounds with different pauses must meet, and the pitch must not change."""
+        def words(gaps, hz):
+            tones = [np.diff(speech(.35, hz, 44100), prepend=0) * 9, speech(.35, hz, 44100), speech(.35, hz, 44100) * np.linspace(1, .2, 15435)]
+            return np.concatenate([np.concatenate([t.astype("float32"), np.zeros(round(g * 44100), "float32")]) for t, g in zip(tones, gaps)])
+        lead, other = words((.1, .3, 0), 200), words((.35, .05, 0), 150)
+        out = group.follow(other, group.times(lead, other))
+        self.assertLess(abs(len(out) - len(lead)), 1500)
+        loud = lambda x: np.array([np.sqrt(np.mean(x[i:i + 882] ** 2)) > .02 for i in range(0, 50000, 882)])
+        self.assertGreater(np.mean(loud(out) == loud(lead)), np.mean(loud(other) == loud(lead)) + .1)
+        self.assertAlmostEqual(timing.pitch(out, 44100), timing.pitch(other, 44100), delta=.5)
+        mixed = group.together([lead, other])
+        self.assertAlmostEqual(float(np.max(np.abs(mixed))), .9, places=3)
 
 
 class Known(Page):

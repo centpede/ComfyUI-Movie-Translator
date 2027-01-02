@@ -1,6 +1,6 @@
 # Movie Translator für ComfyUI
 
-**Version 1.6.1 · Synchronisiert Filme auf Deutsch · Acht Nodes · GPL-3.0-only** · [English](../README.md)
+**Version 1.7.0 · Synchronisiert Filme auf Deutsch · Acht Nodes · GPL-3.0-only** · [English](../README.md)
 
 Der Workflow gibt einem Filmausschnitt eine deutsche Tonspur, vollständig auf dem eigenen Rechner. Jeder Satz wird übersetzt, mit der geklonten Stimme der Originalfigur gesprochen und passend zur Mundbewegung eingesetzt. Musik, Geräusche und Bild bleiben unverändert.
 
@@ -66,6 +66,7 @@ Zwei Halte mit derselben Seite: **05** zeigt den erkannten Originaltext, **07** 
 - *Sätze*: Sätze anklicken und einer anderen Person geben, oder den Text ändern. Das ändert keine Stimmprobe.
 - *Kurze Passagen*: Hat eine Person weniger als 9 Sekunden saubere Sprache, vergleicht das Programm Stimme und Gesicht mit allen Personen, die es aus längeren Passagen kennt. Passt es eindeutig, gehören die Sätze automatisch zu dieser Person. *Zurücksetzen* macht das rückgängig. Bei Unsicherem steht auf der Seite, wer ähnlich klingt.
 - *Art der Stimme*: Ab 9 Sekunden sauberer Originalsprache spricht eine Person mit der Originalstimme. Darunter prüft das Programm, ob die Originalstimme deutsch klingt. Nur bei einem Akzent zeigt eine deutsche Grundstimme Aussprache und Stimmung, der Klang kommt weiter vom Original. Je Person lässt sich beides festlegen.
+- *Gruppe*: Sagen mehrere Personen einen Satz gemeinsam, etwa eine Klasse oder ein Publikum, gib den Satz einer eigenen Person und wähle unter *Art der Stimme* eine Gruppe: Männer und Frauen, nur Männer, nur Frauen oder Kinder. Sechs deutsche Grundstimmen sprechen dann zusammen. Der Klang der Originalgruppe wird nicht nachgebildet, und das Sprechen dauert für diese Sätze etwa sechsmal so lange.
 - Ist genug Originalsprache da, aber weniger als 6 Sekunden angekreuzt, warnt die Seite vor dem Weitermachen.
 - *Zeile teilen*: Stecken zwei Personen in einer Zeile, unter *Text ändern* auf das erste Wort der zweiten Person klicken. Beide Teile werden neu übersetzt.
 - Ein geänderter Originaltext wird neu übersetzt, alle anderen Sätze bleiben. Deutsche Texte, die von Hand geändert wurden, werden nie überschrieben. **07** weist dann darauf hin.

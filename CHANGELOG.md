@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0
+
+- New kind of voice on the page: a group. A line that a class, an audience or a crowd says together is spoken by six German base voices instead of a single person. There are groups of men and women, men, women, and children. It is set by hand, all other voices and finished takes stay as they are.
+
 ## 1.6.1
 
 - A few clipped values no longer exclude a line as a voice sample. In a loudly mixed film, a person whose only line had a single clipped value kept the original sound, and another one could get the voice of whoever said the lines moved to them. Slightly clipped lines (up to 0.1 percent of the values) now count if a person has less than 6 seconds of clean speech without them. Everybody else keeps the same voice, and finished takes stay valid.

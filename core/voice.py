@@ -10,7 +10,7 @@ import uuid
 
 import numpy as np
 
-from . import base, casting, config, timing
+from . import base, casting, config, group, timing
 from .checker import Checker, fold, judge
 from .files import RATE, digest, read_json, read_mono, read_speech, sha, write_json, write_mono
 from .film import SPEECH_RATE
@@ -249,6 +249,12 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
     accent, tried = accents(film), {} if tried is None else tried
     notes, voices, choices, modes = [], {}, casting.confirmed(film, rows, plan["lines"]), casting.modes_of(film)
     for name in sorted({s["speaker"] for s in plan["lines"] if s["status"] == "open"}):
+        kind = modes.get(name)
+        if kind in group.MEMBERS and len(group.members(kind)) >= group.FEWEST:
+            # Needs no sample of the original. The name of the voice holds the members, so takes of different groups never mix.
+            voices[name] = dict(sha256=f"{kind}:{digest([group.VERSION, group.members(kind)])[:16]}", pitch=None, group=kind)
+            notes.append(f"Speaker {name}: a group of {len(group.members(kind))} German base voices, set by you")
+            continue
         voices[name] = reference(film, rows, plan["lines"], name, choices)
         if voices[name] is None:
             notes.append(f"Speaker {name}: too little clean speech to clone, the original sound stays")
@@ -265,7 +271,7 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
                                     usual=timing.manner(read_mono(voices[name]["path"], SPEECH_RATE), SPEECH_RATE)[0])
     used = film.takes / "voices.json"
     write_json(used, dict(read_json(used) if used.is_file() else {}, **{name: v["sha256"] for name, v in voices.items() if v}))
-    jobs, slots, refit, reused, own = [], {}, [], 0, own_recordings(film)
+    jobs, slots, refit, fresh_takes, choirs, reused, own = [], {}, [], [], {}, 0, own_recordings(film)
     for second in own:
         if sum(int(r["start"]) == second for r in rows) != 1:
             notes.append(f"Own recording {own[second].name}: no single line starts in this second, so it is not used")
@@ -284,6 +290,8 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
             ways, aim = patterns(film, rows, i, s, voice, len(seeds), ffmpeg)
             specs = [dict(spec, seed=n, model=MODEL, way=way) for n, (way, _) in zip(seeds, ways)]
             shown = {n: make for n, (_, make) in zip(seeds, ways) if make}
+        elif "group" in voice:
+            specs = [dict(spec, seed=n, model=MODEL, group=group.phrases(film, rows[i], voice["group"])) for n in seeds]
         else:
             specs = [dict(spec, seed=n, model=MODEL) for n in seeds]
         mine = own.get(int(rows[i]["start"]))
@@ -311,17 +319,33 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
                 continue
             (folder / "raw.wav").unlink(missing_ok=True)
             folder.mkdir(exist_ok=True)
+            fresh_takes.append(tid)
+            if "group" in spec:
+                choirs[tid] = []
+                for name, span in spec["group"]:
+                    out = folder / f"{name}.wav"
+                    out.unlink(missing_ok=True)
+                    choirs[tid].append((f"{tid}-{name}", out))
+                    jobs.append(dict(id=f"{tid}-{name}", text=spec["say"], reference=str(base.pattern(film, (name, span, 0.), None, ffmpeg)), seed=spec["seed"], out=str(out)))
+                continue
             jobs.append(dict(id=tid, text=spec["say"], reference=str(voice["path"]), seed=spec["seed"], out=str(folder / "raw.wav"),
                              **(dict(pattern=shown[spec["seed"]]()) if spec["seed"] in shown else {})))
     if jobs:
-        print(f"[Movie Translator] Speaking {len(jobs)} takes", flush=True)
+        print(f"[Movie Translator] Speaking {len(fresh_takes)} takes", flush=True)
     done = synth(jobs, film, tick, progress) if jobs else {}
     failed = []
-    for tid in [*refit, *(job["id"] for job in jobs)]:
+    for tid in [*refit, *fresh_takes]:
         tick()
         spec, limit, longest, lips, height, extra, aim = slots[tid]
         try:
-            if tid not in refit and not done.get(tid, {}).get("ok"):
+            if tid in choirs:
+                spoke = [out for job, out in choirs[tid] if done.get(job, {}).get("ok")]
+                if len(spoke) < max(group.FEWEST, len(choirs[tid]) / 2):       # one or two missing voices are not noticed in a group
+                    raise ValueError(next((done[job]["error"] for job, _ in choirs[tid] if "error" in done.get(job, {})), "no result from Confucius4"))
+                write_mono(film.takes / tid / "raw.wav", group.together([read_mono(out) for out in spoke]))
+                for _, out in choirs[tid]:
+                    out.unlink(missing_ok=True)
+            elif tid not in refit and not done.get(tid, {}).get("ok"):
                 raise ValueError(done.get(tid, {}).get("error", "no result from Confucius4"))
             result = fit_take(film.takes / tid, limit, longest, lips, ffmpeg, extra)
             if aim and result["status"] == "ready":
@@ -333,7 +357,7 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
         if spec["model"] == OWN:
             notes.append(f"Line {spec['line']}: " + ("own recording used" if result["status"] == "ready" else "the own recording does not fit into the time span"))
         write_json(film.takes / tid / "take.json", dict(result, id=tid, spec=spec, speaker_pitch=height))
-    if failed and len(failed) == len(jobs) + len(refit):
+    if failed and len(failed) == len(fresh_takes) + len(refit):
         raise RuntimeError(f"All {len(failed)} takes failed. First reason: {failed[0]}")
     listen_for = {t for t, (spec, *_, aim) in slots.items() if spec["model"] != OWN and (aim or spec["speaker"] in tried)}
     pending = [t for t in load_takes(film).values() if t["status"] == "ready" and ("check" not in t or t["id"] in listen_for and "german" not in t)]
@@ -352,7 +376,7 @@ def _record(film, takes, seed, checker, synth, tick, progress, only=None, tight=
                 t["score"] = score(t)
                 t.pop("old_voice", None)
                 write_json(film.takes / t["id"] / "take.json", t)
-    return [f"New: {len(jobs)}, only adjusted: {len(refit)}, unchanged: {reused}, failed: {len(failed)}", *notes, *failed]
+    return [f"New: {len(fresh_takes)}, only adjusted: {len(refit)}, unchanged: {reused}, failed: {len(failed)}", *notes, *failed]
 
 
 def too_long(plan, takes):

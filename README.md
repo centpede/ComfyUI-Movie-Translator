@@ -1,6 +1,6 @@
 # ComfyUI-Movie-Translator
 
-**1.6.1 · Dubs films into German · Eight custom nodes · GPL-3.0-only**
+**1.7.0 · Dubs films into German · Eight custom nodes · GPL-3.0-only**
 
 Give a film clip a German voice track, fully local. Every line is translated, spoken with the cloned voice of its original speaker and placed where the mouth moves. Music, noise and picture stay untouched.
 

@@ -6,7 +6,7 @@ from .core import analysis as _analysis, casting as _casting, known as _known
 from .core import config, export as _export, plan as _plan, review as _review, translation as _translation, voice as _voice
 from .core.film import TESTED_SECONDS, Film, import_film
 
-__version__ = "1.6.1"
+__version__ = "1.7.0"
 
 PROJECT, ANALYSIS, PLAN = "MOVIE_TRANSLATOR_PROJECT", "MOVIE_TRANSLATOR_ANALYSIS", "MOVIE_TRANSLATOR_PLAN"
 

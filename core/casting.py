@@ -13,25 +13,34 @@ from .film import SPEECH_RATE
 from .plan import edit_german, edit_original, join_line, load_plan, move_lines, save_plan, split_line
 
 VERSION = 1
-PAGE = 5                 # what casting.json contains. An older one is made again when the page opens.
+PAGE = 6                 # what casting.json contains. An older one is made again when the page opens.
 WIDTH, STEP = 640, .5    # pictures: width in pixels, one every half second
 OFFERED = 10             # samples per speaker
 SHORTEST = 1.5           # seconds, shorter lines are offered only if there is nothing else
 PORTRAITS, APART = 4, 60 # pictures per person, and seconds between them if possible
 LONGEST = 12             # seconds of several samples together
 LEAST = 6                # seconds a chosen sample needs for the original voice
+CLIPPED = .001           # up to this share of clipped values a line can still be a voice sample
 VOICES = "original", "base"
 
 
 # ---------- Clean lines ----------
-def clean(film, rows, wanted):
-    """Lines that are neither clipped nor nearly silent, as (samples, line id, row)."""
-    x, pool = read_speech(film.speech), []
+def sound(film, rows, wanted):
+    """Lines that are not nearly silent, as (samples, line id, row): those without clipping, and those with a few clipped values nobody hears."""
+    x, pools = read_speech(film.speech), ([], [])
     for r in rows:
         y = x[r["start_sample"]:r["end_sample"]]
-        if r["id"] in wanted and len(y) and np.max(np.abs(y)) < .999 and 20 * np.log10(np.sqrt(np.mean(y ** 2)) + 1e-9) > -40:
-            pool.append((len(y), r["id"], r))
-    return sorted(pool, key=lambda p: (-p[0], p[1]))
+        if r["id"] in wanted and len(y) and 20 * np.log10(np.sqrt(np.mean(y ** 2)) + 1e-9) > -40:
+            share = np.mean(np.abs(y) >= .999)
+            if share <= CLIPPED:
+                pools[int(share > 0)].append((len(y), r["id"], r))
+    return pools
+
+
+def clean(film, rows, wanted):
+    """Lines for a voice sample. Slightly clipped ones only count if there is too little without them, so that other voices stay as they are."""
+    spotless, slight = sound(film, rows, wanted)
+    return sorted(spotless if sum(n for n, *_ in spotless) >= LEAST * SPEECH_RATE else spotless + slight, key=lambda p: (-p[0], p[1]))
 
 
 def own(film, rows, lines, speaker):
@@ -381,7 +390,7 @@ def cast(film, tick=lambda: None, progress=lambda done, total: None):
     for old in folder.glob("person_*.jpg"):
         old.unlink()
     names, modes, people, extra = names_of(film, chosen), modes_of(film), [], []
-    good, facts = {n for _, n, _ in clean(film, rows, set(who))}, {}
+    (good, slight), facts = ({n for _, n, _ in pool} for pool in sound(film, rows, set(who))), {}
     face_of = {}             # whose face is the largest in the picture of a line
     for i in sorted(range(len(table)), key=lambda i: table[i, 4]):
         for s, g in person.items():
@@ -439,7 +448,7 @@ def cast(film, tick=lambda: None, progress=lambda done, total: None):
         lines.append(dict(id=s["id"], key=f"{r['start_sample']}-{r['end_sample']}", start=r["start"], samples=r["end_sample"] - r["start_sample"],
                           speaker=speaker, speaker_from=s.get("moved_from", speaker), original=s["original"], original_from=s.get("original_from", s)["original"],
                           german=s["german"], german_from=s.get("german_from", s)["german"], limits=[least, easy, most], stale=bool(s.get("stale")), by_hand=s["by_hand"],
-                          words=[w["word"] for w in r["words"]], split="whole" in r, kept=s["status"] == "original", clean=s["id"] in good, offered=fact["offered"], high=fact["high"], box=fact["box"], other=other,
+                          words=[w["word"] for w in r["words"]], split="whole" in r, kept=s["status"] == "original", clean=s["id"] in good, slight=s["id"] in slight, offered=fact["offered"], high=fact["high"], box=fact["box"], other=other,
                           picture=fact["picture"] if fact["picture"] is not None else int(table[there[other], 0]) if other else picture_of.get(s["id"])))
     alike = film.folder / "known.json"
     alike = read_json(alike) if alike.is_file() else {}

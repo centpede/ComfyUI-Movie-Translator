@@ -871,6 +871,43 @@ class Voices(Page):
         p = plan.load_plan(self.film)
         return voice.reference(self.film, self.film.analysis["segments"], p["lines"], speaker, casting.confirmed(self.film, self.film.analysis["segments"], p["lines"]))
 
+    def clip(self, line, values):
+        """Clipped values in the separated speech of a line, as in a film with loud sound."""
+        x, rate = sf.read(self.film.speech, dtype="float32")
+        start = self.film.analysis["segments"][line - 1]["start_sample"]
+        x[start + 1000:start + 1000 + values] = 1
+        sf.write(self.film.speech, x, rate, subtype="FLOAT")
+
+    def test_a_few_clipped_values_do_not_silence_a_person(self):
+        """A single clipped value kept the original sound of everybody with only one line."""
+        self.plan()
+        self.clip(2, 4)
+        self.assertAlmostEqual(self.sample("S02")["seconds"], .72, places=2)
+        line = self.page()[0]["lines"][1]
+        self.assertEqual((line["clean"], line["slight"], line["offered"]), (False, True, True))
+        self.record(1)
+        self.assertTrue(voice.ranked(self.line(2), voice.load_takes(self.film)))
+
+    def test_heavily_clipped_lines_are_no_sample(self):
+        self.plan()
+        self.clip(2, 400)
+        self.assertIsNone(self.sample("S02"))
+
+    def test_clipped_lines_only_count_if_there_is_too_little_else(self):
+        rows, lines = self.film.analysis["segments"], self.plan()["lines"]
+        self.clip(1, 1)
+        ids = lambda: [r["id"] for *_, r in casting.own(self.film, rows, lines, "S01")]
+        self.assertEqual(ids(), [4, 1, 3])
+        with mock.patch.object(casting, "LEAST", 2):           # lines 3 and 4 are enough, the voice stays as it was
+            self.assertEqual(ids(), [4, 3])
+
+    def test_a_slightly_clipped_own_line_comes_before_moved_ones(self):
+        """Otherwise a person would speak with the voice of whoever said the moved lines."""
+        rows, lines = self.film.analysis["segments"], self.plan()["lines"]
+        self.clip(2, 1)
+        plan.move_lines(dict(lines=lines), {3}, "S02")
+        self.assertEqual([r["id"] for *_, r in casting.own(self.film, rows, lines, "S02")], [2])
+
     def test_without_choice_nothing_changes(self):
         """The sample must be the same bytes as in 1.4.0, or every film would be spoken again."""
         x, rows = files.read_speech(self.film.speech), self.film.analysis["segments"]
@@ -1108,7 +1145,8 @@ class Voices(Page):
         self.plan()
         data = self.page()[0]
         rows, lines = self.film.analysis["segments"], plan.load_plan(self.film)["lines"]
-        self.assertEqual({s["id"] for s in data["lines"] if s["clean"]}, {n for _, n, _ in casting.clean(self.film, rows, {s["id"] for s in lines})})
+        for field, pool in zip(("clean", "slight"), casting.sound(self.film, rows, {s["id"] for s in lines})):
+            self.assertEqual({s["id"] for s in data["lines"] if s[field]}, {n for _, n, _ in pool})
         for s in data["lines"]:
             least, easy, most = s["limits"]
             self.assertTrue(1 <= least <= easy <= most <= 400, s)

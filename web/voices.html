@@ -132,17 +132,18 @@ const range=l=>{if(ORIG)return[1,400,400];const k=[long(first(l)),long(l.german)
 const fits=(l,t)=>{const k=long(clean(t)),[x,e,y]=range(l);return{k,x,y,ok:k>=x&&k<=y,why:k<x?T.short:k>y?T.long:k>e&&k>long(first(l))?T.tight:''}};
 const all=p=>L.filter(l=>owner(l)===p),linesOf=p=>all(p).filter(l=>!l.kept&&!l.extra);
 const people=()=>{const k={};for(const l of L)if(!l.kept&&!l.extra)k[owner(l)]=(k[owner(l)]||0)+1;return Object.keys(k).sort((a,b)=>k[b]-k[a]||(a<b?-1:1)).map(id=>({id,n:k[id]}))};
-// The same rules as own() and automatic() in casting.py
+// The same rules as clean(), own() and automatic() in casting.py
+const usable=ls=>{const s=ls.filter(l=>l.clean);return s.reduce((a,l)=>a+l.samples,0)>=96000?s:ls.filter(l=>l.clean||l.slight)};
+const pool=p=>{const mine=all(p),own=usable(mine.filter(l=>!moved(l)));return own.length?own:usable(mine)};
 const longest=ls=>{const out=[];let t=0;for(const l of [...ls].sort((a,b)=>b.samples-a.samples||a.id-b.id)){if(t&&t+l.samples>160000)continue;out.push(l);t+=l.samples;if(t>=96000)break}return out};
-const auto=p=>{const mine=all(p).filter(l=>l.clean),own=mine.filter(l=>!moved(l));return longest(own.length?own:mine)};
+const auto=p=>longest(pool(p));
 const offers=p=>{const mine=all(p),own=mine.filter(l=>!moved(l)),a=auto(p),s=S.sel[p]||[];
- const base=own.length?own.filter(l=>l.offered||a.includes(l)):mine.filter(l=>l.clean).sort((x,y)=>y.d-x.d).slice(0,10);
- const rest=own.length?mine.filter(l=>moved(l)&&l.clean&&l.d>=1.5&&!s.includes(l.id)):[];
+ const base=own.length?own.filter(l=>l.offered||a.includes(l)):usable(mine).sort((x,y)=>y.d-x.d).slice(0,10);
+ const rest=own.length?mine.filter(l=>moved(l)&&(l.clean||l.slight)&&l.d>=1.5&&!s.includes(l.id)):[];
  return{list:[...new Set([...base,...mine.filter(l=>s.includes(l.id)),...(extra?rest:[])])].sort((x,y)=>x.t-y.t),rest}};
 const chosen=p=>{const s=(S.sel[p]||[]).filter(i=>owner(byId.get(i))===p);return s.length?s.map(i=>byId.get(i)):null};
 const sum=ls=>ls.reduce((a,l)=>a+l.d,0);
 // The same rules as voice_of() in casting.py
-const pool=p=>{const mine=all(p).filter(l=>l.clean),own=mine.filter(l=>!moved(l));return own.length?own:mine};
 const enough=p=>sum(pool(p))>=D.enough,small=p=>D.enough>0&&enough(p)&&!!chosen(p)&&sum(chosen(p))<D.least;
 const kind=p=>D.base&&S.mode[p]||(!D.enough||enough(p)&&!small(p)?'original':'try');
 const why=p=>{const t=num(sum(pool(p))),c=num(sum(chosen(p)||auto(p)));return S.mode[p]==='base'?T.why.base():S.mode[p]?T.why.original(c,!enough(p)||small(p)):small(p)?T.why.small(c,t,D.least):enough(p)?T.why.enough(t):T.why.few(t,D.enough)};

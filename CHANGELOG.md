@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+
+- A few clipped values no longer exclude a line as a voice sample. In a loudly mixed film, a person whose only line had a single clipped value kept the original sound, and another one could get the voice of whoever said the lines moved to them. Slightly clipped lines (up to 0.1 percent of the values) now count if a person has less than 6 seconds of clean speech without them. Everybody else keeps the same voice, and finished takes stay valid.
+
 ## 1.6.0
 
 - Less accent for people with little speech. A person with less than 9 seconds of clean original speech in the whole film speaks with the original voice first. Only if that does not sound German, a German base voice shows pronunciation and mood, while the sound still comes from the original. Everybody else speaks as before, and finished takes stay valid. The limit is `original_voice_seconds` in `config.json`, `0` switches it off.

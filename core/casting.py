@@ -7,7 +7,7 @@ import threading
 
 import numpy as np
 
-from . import base, config, faces, timing
+from . import base, config, faces, group, timing
 from .files import digest, read_json, read_speech, write_json
 from .film import SPEECH_RATE
 from .plan import edit_german, edit_original, join_line, load_plan, move_lines, save_plan, split_line
@@ -21,7 +21,7 @@ PORTRAITS, APART = 4, 60 # pictures per person, and seconds between them if poss
 LONGEST = 12             # seconds of several samples together
 LEAST = 6                # seconds a chosen sample needs for the original voice
 CLIPPED = .001           # up to this share of clipped values a line can still be a voice sample
-VOICES = "original", "base"
+VOICES = "original", "base", *group.MEMBERS
 
 
 # ---------- Clean lines ----------
@@ -69,7 +69,7 @@ def enough():
 
 
 def voice_of(film, rows, lines, speaker, choice=None, mode=None):
-    """"original", "base" (see base.py) or "try": the original voice, and a base voice only if that has an accent.
+    """"original", "base" (see base.py), a kind of group (see group.py) or "try": the original voice, and a base voice only if that has an accent.
     What the user has set for this person comes first."""
     needed = enough()
     if mode in VOICES and base.voices():
@@ -145,7 +145,7 @@ def save(film, data):
     """Bring the project to the state of the page. Whatever the page does not name goes back to where it was before.
 
     {"state": ..., "who": {line: speaker}, "original": {line: text}, "german": {line: text},
-     "voices": {speaker: [sample]}, "names": {speaker: name}, "modes": {speaker: "original" or "base"}, "done": step or null}"""
+     "voices": {speaker: [sample]}, "names": {speaker: name}, "modes": {speaker: one of VOICES}, "done": step or null}"""
     with _LOCK:
         return _save(film, data)
 
